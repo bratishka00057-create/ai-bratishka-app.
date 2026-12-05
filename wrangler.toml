@@ -25,3 +25,7 @@ persist = true
 
 [observability.issue_detection]
 enabled = false
+
+[[kv_namespaces]]
+binding = "LIMITS"
+id = "56dfda2be1cb4390b8dff4c51efae630"
