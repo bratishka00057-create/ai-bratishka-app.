@@ -122,7 +122,8 @@
           if (t.photo && !o.body.get("input_image_0")) {
             return Promise.resolve(new Response(JSON.stringify({ error: "Для этого шаблона загрузи своё фото." }), { status: 400, headers: { "Content-Type": "application/json" } }));
           }
-          o.body.set("prompt", p.split(t.label).join(t.prompt + " "));
+          var extra = p.slice(p.indexOf(t.label) + t.label.length).trim();
+          o.body.set("prompt", t.prompt + (extra ? " Additional wishes: " + extra : ""));
         }
       }
     } catch (err) {}
