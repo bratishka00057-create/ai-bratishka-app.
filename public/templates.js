@@ -1,7 +1,7 @@
 (function () {
   var CATS = [["Портреты","👤"],["Аватарки и соцсети","📱"],["Арт и стили","🎨"],["Автомобили","🚗"],["Путешествия и локации","🌍"],["Товары для маркетплейсов","🛍"],["Мода и журнальные обложки","👗"],["Праздники и открытки","🎁"],["Кино и постеры","🎬"],["Семейные","👨‍👩‍👧"]];
   var KEEP = "Use the supplied photo as the identity reference: keep the person's face, facial features, skin tone and hairstyle recognizable and unchanged. ";
-  var END = " Photorealistic, high detail, no text, no watermark.";
+  var END = " Blend the person naturally into the new scene: relight the person to match the environment, adjust the color temperature, shadows, reflections and depth of field so the person looks photographed in this place, not cut out and pasted. Photorealistic, high detail, no text, no watermark.";
   var T = [];
   function add(c, list) {
     list.forEach(function (x) { T.push({ c: c, e: x[0], n: x[1], p: KEEP + x[2] + END, photo: true }); });
