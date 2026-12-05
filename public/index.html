@@ -85,7 +85,7 @@ q("nav button").forEach(function(b){b.onclick=function(){q("nav button").forEach
 document.getElementById("sw").onclick=function(){this.classList.toggle("on");document.getElementById("vs").textContent=this.classList.contains("on")?"Подключён":"Выключен"};
 </script><script>
 (function(){
-var tg=window.Telegram&&Telegram.WebApp;if(tg){tg.ready();tg.expand();tg.setHeaderColor("#050505");tg.setBackgroundColor("#050505")}
+var tg=window.Telegram&&Telegram.WebApp;if(tg){tg.ready();tg.expand();tg.setHeaderColor("#050505");tg.setBackgroundColor("#050505");if(tg.disableVerticalSwipes)tg.disableVerticalSwipes()}
 var $=function(i){return document.getElementById(i)},file=null,blob=null,busy=false;
 function open(t){$("studio").hidden=false;if(t)$("prompt").value=t;window.scrollTo(0,0)}
 document.querySelector('.hit[aria-label="Создать вау"]').onclick=function(){open()};
