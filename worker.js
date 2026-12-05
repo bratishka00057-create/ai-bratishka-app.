@@ -1,4 +1,4 @@
-const MODEL = "@cf/black-forest-labs/flux-2-dev";
+const MODEL = "@cf/black-forest-labs/flux-2-klein-9b";
 const MAX_IMAGE = 5 * 1024 * 1024;
 const TYPES = ["image/jpeg", "image/png", "image/webp"];
 const LIMIT = 3;
