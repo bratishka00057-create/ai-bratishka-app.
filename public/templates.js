@@ -66,8 +66,22 @@
     '<input class="tsearch" id="tq" type="search" placeholder="Найти шаблон" aria-label="Поиск шаблонов">' +
     '<div class="tchips" id="tch"></div><div class="tgrid" id="tg"></div><div id="tm"></div>';
 
-  var cat = "Все", query = "", limit = 12;
+  var cat = "Все", query = "", limit = 12, gen = "Все";
   var ch = document.getElementById("tch"), grid = document.getElementById("tg"), more = document.getElementById("tm");
+    var gr = document.createElement("div");
+  gr.className = "tchips";
+  var GS = [["Все", "Все"], ["m", "Мужские"], ["f", "Женские"], ["u", "Универсальные"]];
+  function gchips() {
+    gr.innerHTML = GS.map(function (g) {
+      return '<button class="tchip' + (g[0] === gen ? " on" : "") + '" data-g="' + g[0] + '">' + g[1] + "</button>";
+    }).join("");
+  }
+  gr.addEventListener("click", function (e) {
+    var b = e.target.closest(".tchip"); if (!b) return;
+    gen = b.dataset.g; limit = 12; gchips(); draw();
+  });
+  ch.parentNode.insertBefore(gr, ch);
+  gchips();
 
   function chips() {
     var all = [["Все", "✨"]].concat(CATS);
@@ -78,7 +92,7 @@
 
   function list() {
     return T.filter(function (t) {
-      return (cat === "Все" || t.c === cat) && (!query || t.n.toLowerCase().indexOf(query) >= 0);
+      return (cat === "Все" || t.c === cat) && (gen === "Все" || (t.g || "u") === gen) && (!query || t.n.toLowerCase().indexOf(query) >= 0);
     });
   }
 
