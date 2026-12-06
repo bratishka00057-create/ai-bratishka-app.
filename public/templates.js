@@ -55,7 +55,8 @@
     ".tmore{width:100%;margin-top:12px;padding:14px;border-radius:99px;border:1px solid rgba(240,189,74,.4);color:#f0bd4a;font-weight:700}";
   var st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
 
-  var sec = null;
+  (window.TPL_EXTRA || []).forEach(function (x) { T.push(x); });
+    var sec = null;
   document.querySelectorAll("section").forEach(function (s) {
     var h = s.querySelector("h2"); if (h && h.textContent.indexOf("Шаблоны") === 0) sec = s;
   });
