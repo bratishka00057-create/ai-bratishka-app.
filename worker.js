@@ -21,6 +21,7 @@ export default {
       return env.ASSETS.fetch(new Request(new URL("/index.html", request.url), request));
     }
     if (request.method === "POST" && path === "/api/generate") return generateApi(request, env);
+        if (request.method === "GET" && path === "/api/me") return meApi(request, env);
 
     if (path === "/setup") {
       if (!env.WEBHOOK_SECRET || url.searchParams.get("key") !== env.WEBHOOK_SECRET) {
@@ -292,4 +293,13 @@ async function verifyTelegram(initData, botToken) {
   } catch {
     return null;
   }
+}
+async function meApi(request, env) {
+  const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
+  if (!uid) return Response.json({ error: "auth" }, { status: 401 });
+  const link = "https://t.me/" + BOT_USERNAME + "?start=ref_" + uid;
+  if (isAdmin(env, uid)) return Response.json({ admin: true, free: 0, paid: 0, refs: 0, link });
+  if (!env.LIMITS) return Response.json({ error: "config" }, { status: 503 });
+  const { user } = await getUser(env, uid);
+  return Response.json({ free: user.free, paid: user.paid, refs: user.refs || 0, link });
 }
