@@ -1,8 +1,16 @@
-const MODEL = "@cf/black-forest-labs/flux-2-klein-9b";
+const MODEL_FREE = "@cf/black-forest-labs/flux-2-klein-4b"; // дешёвая модель: бесплатные пробы и админ
+const MODEL_PAID = "@cf/black-forest-labs/flux-2-klein-9b"; // для платных генераций (позже)
+const BOT_USERNAME = "AI_Bratishka_AI_bot";
 const MAX_IMAGE = 5 * 1024 * 1024;
 const TYPES = ["image/jpeg", "image/png", "image/webp"];
-const LIMIT = 3;
-const LIMIT_MSG = "Бесплатные генерации на сегодня закончились (" + LIMIT + " из " + LIMIT + "). Приходи завтра!";
+
+const FREE_START = 1;        // бесплатных проб новому человеку
+const FREE_PER_FRIEND = 1;   // бонус за каждого приглашённого друга
+const REF_MAX = 10;          // максимум друзей, за которых даётся бонус
+const FREE_DAILY_CAP = 50;   // всего бесплатных проб в день на весь сервис
+
+const MSG_NONE = "Бесплатные генерации закончились. Пригласи друга и получи ещё одну: напиши боту /invite.";
+const MSG_CAP = "Бесплатные пробы на сегодня закончились у всех. Приходи завтра!";
 
 export default {
   async fetch(request, env, ctx) {
@@ -43,21 +51,70 @@ export default {
   },
 };
 
-/* ---------- Лимиты ---------- */
+/* ---------- Пользователи, пробы, рефералы ---------- */
+const isAdmin = (env, uid) => env.ADMIN_ID && String(uid) === String(env.ADMIN_ID);
+const today = () => new Date().toISOString().slice(0, 10);
+
+async function getUser(env, uid) {
+  const raw = await env.LIMITS.get("usr:" + uid);
+  if (raw) return { user: JSON.parse(raw), isNew: false };
+  const user = { free: FREE_START, paid: 0, refs: 0 };
+  await env.LIMITS.put("usr:" + uid, JSON.stringify(user));
+  return { user, isNew: true };
+}
+const saveUser = (env, uid, user) => env.LIMITS.put("usr:" + uid, JSON.stringify(user));
+const capUsed = async (env) => Number((await env.LIMITS.get("g:" + today())) || 0);
+const setCap = (env, n) => env.LIMITS.put("g:" + today(), String(Math.max(0, n)), { expirationTtl: 172800 });
+
 async function takeSlot(env, uid) {
-  if (env.ADMIN_ID && String(uid) === String(env.ADMIN_ID)) return { ok: true, key: null, left: LIMIT };
-  if (!env.LIMITS) return { ok: false, config: true };
-  const key = "u:" + uid + ":" + new Date().toISOString().slice(0, 10);
-  const used = Number((await env.LIMITS.get(key)) || 0);
-  if (used >= LIMIT) return { ok: false };
-  await env.LIMITS.put(key, String(used + 1), { expirationTtl: 172800 });
-  return { ok: true, key, left: LIMIT - used - 1 };
+  if (isAdmin(env, uid)) return { ok: true, kind: "admin", left: "∞" };
+  if (!env.LIMITS) return { ok: false, reason: "config" };
+  const { user } = await getUser(env, uid);
+  if (user.paid > 0) {
+    user.paid--;
+    await saveUser(env, uid, user);
+    return { ok: true, kind: "paid", left: user.paid + user.free };
+  }
+  if (user.free > 0) {
+    const used = await capUsed(env);
+    if (used >= FREE_DAILY_CAP) return { ok: false, reason: "cap" };
+    user.free--;
+    await saveUser(env, uid, user);
+    await setCap(env, used + 1);
+    return { ok: true, kind: "free", left: user.free + user.paid };
+  }
+  return { ok: false, reason: "none" };
 }
 
-async function refund(env, slot) {
-  if (!slot || !slot.key) return;
-  const n = Number((await env.LIMITS.get(slot.key)) || 0);
-  if (n > 0) await env.LIMITS.put(slot.key, String(n - 1), { expirationTtl: 172800 });
+async function refund(env, uid, slot) {
+  if (!slot || !slot.ok || slot.kind === "admin") return;
+  const { user } = await getUser(env, uid);
+  if (slot.kind === "paid") user.paid++;
+  else {
+    user.free++;
+    await setCap(env, (await capUsed(env)) - 1);
+  }
+  await saveUser(env, uid, user);
+}
+
+function slotMessage(slot) {
+  if (slot.reason === "config") return "Лимиты ещё не настроены. Попробуй позже.";
+  return slot.reason === "cap" ? MSG_CAP : MSG_NONE;
+}
+
+async function applyReferral(env, uid, text) {
+  if (!env.LIMITS) return;
+  const { isNew } = await getUser(env, uid);
+  const m = text.match(/^\/start\s+ref_(\d+)/);
+  if (!isNew || !m || m[1] === String(uid)) return;
+  const raw = await env.LIMITS.get("usr:" + m[1]);
+  if (!raw) return;
+  const inviter = JSON.parse(raw);
+  if ((inviter.refs || 0) >= REF_MAX) return;
+  inviter.refs = (inviter.refs || 0) + 1;
+  inviter.free += FREE_PER_FRIEND;
+  await saveUser(env, m[1], inviter);
+  await tg(env, "sendMessage", { chat_id: Number(m[1]), text: "🎉 Твой друг запустил бота. Тебе +" + FREE_PER_FRIEND + " бесплатная генерация!" });
 }
 
 /* ---------- Telegram bot ---------- */
@@ -85,10 +142,22 @@ async function handleUpdate(update, env, origin) {
   const text = (m.text || m.caption || "").trim();
 
   if (text.startsWith("/start")) {
+    await applyReferral(env, uid, text);
     return say(env, chatId,
       "Привет! Я AI Bratishka ✨\n\nФото, стили и AI-образы — в студии. Нажми кнопку ниже.\n\n" +
-      "Быстрый способ в чате: пришли фото с подписью, что изменить, или напиши /img и описание.\n" +
-      "Бесплатно: " + LIMIT + " генерации в день.", origin);
+      "У тебя есть бесплатная проба. Пригласи друга командой /invite и получи ещё одну.", origin);
+  }
+
+  if (text.startsWith("/invite")) {
+    return say(env, chatId,
+      "Твоя ссылка для друзей:\nhttps://t.me/" + BOT_USERNAME + "?start=ref_" + uid + "\n\n" +
+      "За каждого нового друга, который запустит бота, ты получишь +" + FREE_PER_FRIEND + " бесплатную генерацию (до " + REF_MAX + " друзей).", origin);
+  }
+
+  if (text.startsWith("/balance")) {
+    if (!env.LIMITS) return say(env, chatId, "Лимиты ещё не настроены.", origin);
+    const { user } = await getUser(env, uid);
+    return say(env, chatId, "Бесплатных: " + user.free + "\nОплаченных: " + user.paid + "\nПриглашено друзей: " + (user.refs || 0), origin);
   }
 
   if (m.photo && m.photo.length) {
@@ -107,9 +176,7 @@ async function handleUpdate(update, env, origin) {
 
 async function generateInChat(env, chatId, uid, prompt, imgBlob, origin) {
   const slot = await takeSlot(env, uid);
-  if (!slot.ok) {
-    return say(env, chatId, slot.config ? "Лимиты ещё не настроены. Попробуй позже." : LIMIT_MSG, origin);
-  }
+  if (!slot.ok) return say(env, chatId, slotMessage(slot), origin);
   await tg(env, "sendMessage", { chat_id: chatId, text: "🎨 Создаю. Подожди немного…" });
   try {
     const form = new FormData();
@@ -117,23 +184,26 @@ async function generateInChat(env, chatId, uid, prompt, imgBlob, origin) {
     form.append("width", "1024");
     form.append("height", "1024");
     if (imgBlob) form.append("input_image_0", imgBlob, "photo.jpg");
-    const out = await runModel(env, form);
+    const out = await runModel(env, form, slot.kind === "paid" ? MODEL_PAID : MODEL_FREE);
     const up = new FormData();
     up.append("chat_id", String(chatId));
     up.append("photo", new Blob([out], { type: "image/png" }), "result.png");
-    up.append("caption", "✨ Готово! Осталось сегодня: " + slot.left);
+    up.append("caption", "✨ Готово! Осталось: " + slot.left);
     const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendPhoto`, { method: "POST", body: up });
     if (!r.ok) throw new Error("sendPhoto failed");
   } catch (e) {
     console.error("chat generation:", e.message);
-    await refund(env, slot);
-    await say(env, chatId, "Не получилось создать изображение 😔 Попытка не потрачена. Попробуй позже.", origin);
+    await refund(env, uid, slot);
+    const msg = String(e.message).includes("4006")
+      ? "Сервис на сегодня исчерпал дневной лимит. Попытка не потрачена, приходи завтра."
+      : "Не получилось создать изображение 😔 Попытка не потрачена.";
+    await say(env, chatId, msg, origin);
   }
 }
 
-async function runModel(env, form) {
+async function runModel(env, form, model) {
   const mp = new Response(form);
-  const result = await env.AI.run(MODEL, {
+  const result = await env.AI.run(model, {
     multipart: { body: mp.body, contentType: mp.headers.get("content-type") },
   });
   if (result && typeof result.image === "string" && result.image) {
@@ -178,16 +248,19 @@ async function generateApi(request, env) {
 
     slot = await takeSlot(env, uid);
     if (!slot.ok) {
-      return Response.json({ error: slot.config ? "Лимиты ещё не настроены" : LIMIT_MSG }, { status: slot.config ? 503 : 429 });
+      return Response.json({ error: slotMessage(slot) }, { status: slot.reason === "config" ? 503 : 429 });
     }
 
-    const out = new Uint8Array(await runModel(env, form));
+    const out = new Uint8Array(await runModel(env, form, slot.kind === "paid" ? MODEL_PAID : MODEL_FREE));
     let s = "";
     for (let i = 0; i < out.length; i += 0x8000) s += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000));
-    return Response.json({ image: btoa(s), left: slot.left, limit: LIMIT });
+    return Response.json({ image: btoa(s), left: slot.left });
   } catch (e) {
     console.error("generate error:", e.message);
-    await refund(env, slot);
+    await refund(env, uid, slot);
+    if (String(e.message).includes("4006")) {
+      return Response.json({ error: "Сервис на сегодня исчерпал дневной лимит. Попробуй завтра. Попытка не потрачена." }, { status: 503 });
+    }
     return Response.json({ error: "Не удалось создать изображение. Попытка не потрачена." }, { status: 500 });
   }
 }
