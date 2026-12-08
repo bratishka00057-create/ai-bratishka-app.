@@ -1,6 +1,5 @@
-const MODEL_FREE = "@cf/black-forest-labs/flux-2-klein-4b"; // дешёвая модель: бесплатные пробы и админ
-const MODEL_PAID = "@cf/black-forest-labs/flux-2-klein-9b"; // для платных генераций (позже)
 const BOT_USERNAME = "AI_Bratishka_AI_bot";
+const CYHUB = "https://api.cyhub.ai/v1";
 const MAX_IMAGE = 5 * 1024 * 1024;
 const TYPES = ["image/jpeg", "image/png", "image/webp"];
 
@@ -21,7 +20,9 @@ export default {
       return env.ASSETS.fetch(new Request(new URL("/index.html", request.url), request));
     }
     if (request.method === "POST" && path === "/api/generate") return generateApi(request, env);
-        if (request.method === "GET" && path === "/api/me") return meApi(request, env);
+    if (request.method === "GET" && path === "/api/task") return taskApi(request, env);
+    if (request.method === "GET" && path === "/api/me") return meApi(request, env);
+    if (request.method === "POST" && path === "/api/consent") return consentApi(request, env);
 
     if (path === "/setup") {
       if (!env.WEBHOOK_SECRET || url.searchParams.get("key") !== env.WEBHOOK_SECRET) {
@@ -145,7 +146,7 @@ async function handleUpdate(update, env, origin) {
   if (text.startsWith("/start")) {
     await applyReferral(env, uid, text);
     return say(env, chatId,
-      "Привет! Я AI Bratishka ✨\n\nФото, стили и AI-образы — в студии. Нажми кнопку ниже.\n\n" +
+      "Привет! Я AI Bratishka ✨\n\nФото, стили и AI-образы создаются в студии. Нажми кнопку ниже.\n\n" +
       "У тебя есть бесплатная проба. Пригласи друга командой /invite и получи ещё одну.", origin);
   }
 
@@ -161,68 +162,56 @@ async function handleUpdate(update, env, origin) {
     return say(env, chatId, "Бесплатных: " + user.free + "\nОплаченных: " + user.paid + "\nПриглашено друзей: " + (user.refs || 0), origin);
   }
 
-  if (m.photo && m.photo.length) {
-    const file = await tg(env, "getFile", { file_id: m.photo[m.photo.length - 1].file_id });
-    if (!file.ok) return say(env, chatId, "Не удалось получить фото 😔", origin);
-    const img = await (await fetch(`https://api.telegram.org/file/bot${env.BOT_TOKEN}/${file.result.file_path}`)).blob();
-    const prompt = "Edit the supplied photograph. Preserve the person's identity, face and proportions. Change only what the user requests. User instruction: " +
-      (text || "Improve the photo, keep the face unchanged.");
-    return generateInChat(env, chatId, uid, prompt, img, origin);
-  }
-
-  if (text.startsWith("/img ")) return generateInChat(env, chatId, uid, text.slice(5), null, origin);
-
-  if (text) return say(env, chatId, "Чтобы создать картинку, открой студию или напиши /img и описание.", origin);
+  return say(env, chatId, "Создавать фото удобнее в студии: выбери шаблон, загрузи фото и получи результат.", origin);
 }
 
-async function generateInChat(env, chatId, uid, prompt, imgBlob, origin) {
-  const slot = await takeSlot(env, uid);
-  if (!slot.ok) return say(env, chatId, slotMessage(slot), origin);
-  await tg(env, "sendMessage", { chat_id: chatId, text: "🎨 Создаю. Подожди немного…" });
+/* ---------- Поставщик нейросетей (CyHUB) ---------- */
+function cy(env, path, init) {
+  const o = init || {};
+  return fetch(CYHUB + path, { ...o, headers: { Authorization: "Bearer " + env.CYHUB_API_KEY, ...(o.headers || {}) } });
+}
+
+async function cyFail(r) {
+  let code = "http_" + r.status, message = "";
   try {
-    const form = new FormData();
-    form.append("prompt", prompt.slice(0, 1700));
-    form.append("width", "1024");
-    form.append("height", "1024");
-    if (imgBlob) form.append("input_image_0", imgBlob, "photo.jpg");
-    const out = await runModel(env, form, slot.kind === "paid" ? MODEL_PAID : MODEL_FREE);
-    const up = new FormData();
-    up.append("chat_id", String(chatId));
-    up.append("photo", new Blob([out], { type: "image/png" }), "result.png");
-    up.append("caption", "✨ Готово! Осталось: " + slot.left);
-    const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendPhoto`, { method: "POST", body: up });
-    if (!r.ok) throw new Error("sendPhoto failed");
-  } catch (e) {
-    console.error("chat generation:", e.message);
-    await refund(env, uid, slot);
-    const msg = String(e.message).includes("4006")
-      ? "Сервис на сегодня исчерпал дневной лимит. Попытка не потрачена, приходи завтра."
-      : "Не получилось создать изображение 😔 Попытка не потрачена.";
-    await say(env, chatId, msg, origin);
-  }
+    const j = await r.json();
+    if (j && j.error) { code = j.error.code || code; message = j.error.message || ""; }
+  } catch (e) {}
+  const err = new Error(code + ": " + message);
+  err.code = code;
+  return err;
 }
 
-async function runModel(env, form, model) {
-  const mp = new Response(form);
-  const result = await env.AI.run(model, {
-    multipart: { body: mp.body, contentType: mp.headers.get("content-type") },
-  });
-  if (result && typeof result.image === "string" && result.image) {
-    return Uint8Array.from(atob(result.image), (c) => c.charCodeAt(0));
+async function startPhoto(env, prompt, photo, ratio) {
+  const settings = { model: "nano-banana-2-1", prompt, size: photo ? "auto" : ratio, resolution: "1K", output_format: "jpg" };
+  if (photo) {
+    const fd = new FormData();
+    fd.append("file", photo, "photo.jpg");
+    const up = await cy(env, "/files", { method: "POST", body: fd });
+    if (!up.ok) throw await cyFail(up);
+    settings.image_urls = [(await up.json()).url];
   }
-  if (result instanceof ReadableStream) return new Response(result).arrayBuffer();
-  if (result instanceof ArrayBuffer) return result;
-  throw new Error("Model returned no image");
+  const r = await cy(env, "/tasks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+    body: JSON.stringify({ model: "banana_pro", settings }),
+  });
+  if (!r.ok) throw await cyFail(r);
+  return (await r.json()).id;
 }
 
 /* ---------- API для приложения ---------- */
 async function generateApi(request, env) {
   if (!env.BOT_TOKEN) return Response.json({ error: "Не настроена проверка Telegram" }, { status: 503 });
+  if (!env.CYHUB_API_KEY) return Response.json({ error: "Генерация ещё не настроена" }, { status: 503 });
   if (Number(request.headers.get("Content-Length") || 0) > 8 * 1024 * 1024) {
     return Response.json({ error: "Запрос слишком большой" }, { status: 413 });
   }
   const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
   if (!uid) return Response.json({ error: "Открой приложение заново через Telegram." }, { status: 401 });
+  if (env.LIMITS && !isAdmin(env, uid) && !(await env.LIMITS.get("cons:" + uid))) {
+    return Response.json({ error: "Сначала прими условия использования." }, { status: 403 });
+  }
 
   let slot = null;
   try {
@@ -233,37 +222,81 @@ async function generateApi(request, env) {
     const height = Number(data.get("height") || 1024);
     if (!prompt) return Response.json({ error: "Напиши описание" }, { status: 400 });
     if (prompt.length > 1700) return Response.json({ error: "Описание слишком длинное" }, { status: 400 });
-    if (![width, height].every((v) => Number.isInteger(v) && v >= 256 && v <= 1920)) {
-      return Response.json({ error: "Неверный размер изображения" }, { status: 400 });
-    }
-    const form = new FormData();
-    form.append("prompt", prompt);
-    form.append("width", String(width));
-    form.append("height", String(height));
-    form.append("guidance", "4");
+    let file = null;
     if (photo && typeof photo.arrayBuffer === "function" && photo.size > 0) {
       if (photo.size > MAX_IMAGE) return Response.json({ error: "Фото слишком большое" }, { status: 413 });
       if (!TYPES.includes(photo.type)) return Response.json({ error: "Поддерживаются JPG, PNG и WEBP" }, { status: 400 });
-      form.append("input_image_0", new Blob([await photo.arrayBuffer()], { type: photo.type }), "photo.jpg");
+      file = new Blob([await photo.arrayBuffer()], { type: photo.type });
     }
+    const ratio = width > height * 1.2 ? "4:3" : height > width * 1.2 ? "3:4" : "1:1";
 
     slot = await takeSlot(env, uid);
     if (!slot.ok) {
       return Response.json({ error: slotMessage(slot) }, { status: slot.reason === "config" ? 503 : 429 });
     }
 
-    const out = new Uint8Array(await runModel(env, form, slot.kind === "paid" ? MODEL_PAID : MODEL_FREE));
-    let s = "";
-    for (let i = 0; i < out.length; i += 0x8000) s += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000));
-    return Response.json({ image: btoa(s), left: slot.left });
+    const id = await startPhoto(env, prompt, file, ratio);
+    await env.LIMITS.put("task:" + id, JSON.stringify({ uid, kind: slot.kind, refunded: false }), { expirationTtl: 86400 });
+    return Response.json({ task: id, left: slot.left });
   } catch (e) {
     console.error("generate error:", e.message);
     await refund(env, uid, slot);
-    if (String(e.message).includes("4006")) {
-      return Response.json({ error: "Сервис на сегодня исчерпал дневной лимит. Попробуй завтра. Попытка не потрачена." }, { status: 503 });
-    }
+    const c = e.code || "";
+    if (c === "insufficient_funds") return Response.json({ error: "Сервис временно недоступен. Попытка не потрачена." }, { status: 503 });
+    if (c === "too_many_active") return Response.json({ error: "Сейчас много запросов. Попробуй через минуту. Попытка не потрачена." }, { status: 429 });
     return Response.json({ error: "Не удалось создать изображение. Попытка не потрачена." }, { status: 500 });
   }
+}
+
+async function taskApi(request, env) {
+  const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
+  if (!uid) return Response.json({ error: "auth" }, { status: 401 });
+  const id = new URL(request.url).searchParams.get("id") || "";
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) return Response.json({ error: "bad id" }, { status: 400 });
+  const raw = await env.LIMITS.get("task:" + id);
+  const rec = raw ? JSON.parse(raw) : null;
+  if (!rec || String(rec.uid) !== String(uid)) return Response.json({ error: "not found" }, { status: 404 });
+
+  const r = await cy(env, "/tasks/" + id);
+  if (!r.ok) return Response.json({ status: "running" });
+  const t = await r.json();
+
+  if (t.status === "succeeded") {
+    const art = t.result && t.result.artifacts && t.result.artifacts[0];
+    if (!art) return Response.json({ status: "failed", error: "Результат не получен" });
+    const f = await cy(env, "/tasks/" + id + "/artifacts/" + art.index);
+    if (!f.ok) return Response.json({ status: "running" });
+    return new Response(f.body, { headers: { "Content-Type": f.headers.get("Content-Type") || "image/jpeg", "Cache-Control": "no-store" } });
+  }
+  if (t.status === "failed" || t.status === "cancelled") {
+    if (!rec.refunded) {
+      rec.refunded = true;
+      await env.LIMITS.put("task:" + id, JSON.stringify(rec), { expirationTtl: 86400 });
+      await refund(env, uid, { ok: true, kind: rec.kind });
+    }
+    return Response.json({ status: "failed", error: "Не удалось создать изображение. Попытка не потрачена." });
+  }
+  return Response.json({ status: t.status || "running" });
+}
+
+async function meApi(request, env) {
+  const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
+  if (!uid) return Response.json({ error: "auth" }, { status: 401 });
+  const link = "https://t.me/" + BOT_USERNAME + "?start=ref_" + uid;
+  if (isAdmin(env, uid)) return Response.json({ admin: true, free: 0, paid: 0, refs: 0, link });
+  if (!env.LIMITS) return Response.json({ error: "config" }, { status: 503 });
+  const { user } = await getUser(env, uid);
+  return Response.json({ free: user.free, paid: user.paid, refs: user.refs || 0, link });
+}
+
+async function consentApi(request, env) {
+  const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
+  if (!uid) return Response.json({ error: "auth" }, { status: 401 });
+  if (!env.LIMITS) return Response.json({ error: "config" }, { status: 503 });
+  let v = "";
+  try { v = String((await request.json()).v || ""); } catch (e) {}
+  await env.LIMITS.put("cons:" + uid, JSON.stringify({ v, ts: new Date().toISOString() }));
+  return Response.json({ ok: true });
 }
 
 async function verifyTelegram(initData, botToken) {
@@ -293,13 +326,4 @@ async function verifyTelegram(initData, botToken) {
   } catch {
     return null;
   }
-}
-async function meApi(request, env) {
-  const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
-  if (!uid) return Response.json({ error: "auth" }, { status: 401 });
-  const link = "https://t.me/" + BOT_USERNAME + "?start=ref_" + uid;
-  if (isAdmin(env, uid)) return Response.json({ admin: true, free: 0, paid: 0, refs: 0, link });
-  if (!env.LIMITS) return Response.json({ error: "config" }, { status: 503 });
-  const { user } = await getUser(env, uid);
-  return Response.json({ free: user.free, paid: user.paid, refs: user.refs || 0, link });
 }
