@@ -92,7 +92,7 @@ document.querySelector('.hit[aria-label="Создать вау"]').onclick=funct
 q(".tpl").forEach(function(b){b.addEventListener("click",function(){open("Стиль «"+b.querySelector(".cap").firstChild.textContent+"»: ")})});
 $("sback").onclick=function(){$("studio").hidden=true};
 $("photo").onchange=function(){file=this.files[0]||null;$("fname").textContent=file?"Фото выбрано ✓":"＋ Выбрать фото";var p=$("prev");if(file){p.src=URL.createObjectURL(file);p.style.display="block"}else p.style.display="none"};
-function prep(f){return createImageBitmap(f).then(function(b){var s=Math.min(1,496/Math.max(b.width,b.height)),c=document.createElement("canvas");c.width=Math.round(b.width*s);c.height=Math.round(b.height*s);c.getContext("2d").drawImage(b,0,0,c.width,c.height);var o=Math.min(1,1024/Math.max(b.width,b.height)),w=Math.max(256,Math.round(b.width*o/16)*16),h=Math.max(256,Math.round(b.height*o/16)*16);return new Promise(function(r){c.toBlob(function(x){r({blob:x,w:w,h:h})},"image/jpeg",.9)})})}
+function prep(f){return createImageBitmap(f).then(function(b){var s=Math.min(1,1536/Math.max(b.width,b.height)),c=document.createElement("canvas");c.width=Math.round(b.width*s);c.height=Math.round(b.height*s);c.getContext("2d").drawImage(b,0,0,c.width,c.height);var o=Math.min(1,1024/Math.max(b.width,b.height)),w=Math.max(256,Math.round(b.width*o/16)*16),h=Math.max(256,Math.round(b.height*o/16)*16);return new Promise(function(r){c.toBlob(function(x){r({blob:x,w:w,h:h})},"image/jpeg",.9)})})}
 $("go").onclick=async function(){
 if(busy)return;var t=$("prompt").value.trim(),st=$("status");
 if(!t){st.textContent="Напиши, что нужно создать или изменить.";return}
@@ -110,4 +110,4 @@ busy=false;this.disabled=false};
 $("dl").onclick=function(){if(!blob)return;var l=document.createElement("a");l.href=URL.createObjectURL(blob);l.download="AI-Bratishka.png";document.body.appendChild(l);l.click();l.remove()};
 $("sh").onclick=async function(){if(!blob)return;var f=new File([blob],"AI-Bratishka.png",{type:"image/png"});try{if(navigator.canShare&&navigator.canShare({files:[f]}))await navigator.share({files:[f]});else $("status").textContent="Нажми «Скачать»."}catch(e){}};
 })();
-</script><script src="/templates2.js"></script><script src="/trends.js"></script><script src="/gender.js"></script><script src="/templates.js"></script><script src="/app.js"></script><script src="/polish.js"></script><script src="/legal.js"></script></body></html>
+</script><script src="/provider.js"></script><script src="/templates2.js"></script><script src="/trends.js"></script><script src="/gender.js"></script><script src="/templates.js"></script><script src="/app.js"></script><script src="/polish.js"></script><script src="/legal.js"></script></body></html>
