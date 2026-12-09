@@ -199,7 +199,7 @@ async function cyFail(r) {
 }
 
 async function startPhoto(env, prompt, photo, ratio) {
-  const settings = { model: "nano-banana-2-1", prompt, size: photo ? "auto" : ratio, resolution: "1K", output_format: "jpg" };
+    const settings = { model: "nano-banana-2-1", prompt, size: ratio, resolution: "1K", output_format: "jpg" };
   if (photo) {
     const fd = new FormData();
     fd.append("file", photo, "photo.jpg");
@@ -244,7 +244,8 @@ async function generateApi(request, env) {
       if (!TYPES.includes(photo.type)) return Response.json({ error: "Поддерживаются JPG, PNG и WEBP" }, { status: 400 });
       file = new Blob([await photo.arrayBuffer()], { type: photo.type });
     }
-    const ratio = width > height * 1.2 ? "4:3" : height > width * 1.2 ? "3:4" : "1:1";
+        const wantRatio = String(data.get("ratio") || "");
+    const ratio = ["1:1", "3:4", "4:3", "2:3", "3:2", "4:5", "5:4", "9:16", "16:9"].includes(wantRatio) ? wantRatio : (width > height * 1.2 ? "4:3" : height > width * 1.2 ? "3:4" : "1:1");
 
     slot = await takeSlot(env, uid);
     if (!slot.ok) {
