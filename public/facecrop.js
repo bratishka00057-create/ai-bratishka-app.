@@ -35,11 +35,11 @@
     if (!faces.length) return null;
     var b = faces.map(function (f) { return f.boundingBox; }).sort(function (a, c) { return c.width * c.height - a.width * a.height; })[0];
     var cx = b.originX + b.width / 2;
-    var w = b.width * 3.4, h = w * 1.25;
-    var left = Math.max(0, cx - w / 2), top = Math.max(0, b.originY - b.height * 0.9);
+        var w = b.width * 2.1, h = b.height * 2.6;
+    var left = Math.max(0, cx - w / 2), top = Math.max(0, b.originY - b.height * 0.65);
     var right = Math.min(cv.width, cx + w / 2), bottom = Math.min(cv.height, top + h);
     var cw = right - left, ch = bottom - top;
-    if (cw < 200 || ch < 200) return null;
+    if (cw < 120 || ch < 120) return null;
     var s = Math.min(1, 1280 / Math.max(cw, ch));
     var out = document.createElement("canvas");
     out.width = Math.round(cw * s); out.height = Math.round(ch * s);
