@@ -23,7 +23,8 @@ export default {
     if (request.method === "GET" && path === "/api/task") return taskApi(request, env);
         if (request.method === "POST" && path === "/api/video") return videoApi(request, env);
             if (request.method === "POST" && path === "/api/support") return supportApi(request, env);
-    if (request.method === "GET" && path === "/api/me") return meApi(request, env);
+       if (request.method === "GET" && path === "/api/support") return supportThread(request, env);
+     if (request.method === "GET" && path === "/api/me") return meApi(request, env);
     if (request.method === "POST" && path === "/api/consent") return consentApi(request, env);
 
     if (path === "/setup") {
@@ -152,6 +153,7 @@ async function handleUpdate(update, env, origin) {
   if (isAdmin(env, uid) && m.reply_to_message && m.reply_to_message.text && text) {
     const mm = m.reply_to_message.text.match(/\[id:(\d+)\]/);
     if (mm) {
+    await addMsg(env, mm[1], "admin", text);
       await tg(env, "sendMessage", { chat_id: Number(mm[1]), text: "Поддержка AI Bratishka:\n" + text });
       return tg(env, "sendMessage", { chat_id: chatId, text: "Отправлено ✅" });
     }
@@ -456,6 +458,20 @@ async function supportApi(request, env) {
   if (text.length < 5) return Response.json({ error: "Напиши чуть подробнее" }, { status: 400 });
   if (await env.LIMITS.get("sup:" + uid)) return Response.json({ error: "Подожди минуту перед следующим сообщением" }, { status: 429 });
   await env.LIMITS.put("sup:" + uid, "1", { expirationTtl: 60 });
+    await addMsg(env, uid, "user", text);
   await tg(env, "sendMessage", { chat_id: Number(env.ADMIN_ID), text: "🆘 Поддержка [id:" + uid + "]\n\n" + text + "\n\nОтветь на это сообщение (reply), и ответ уйдёт пользователю." });
   return Response.json({ ok: true });
+}
+async function addMsg(env, uid, from, text) {
+  const key = "th:" + uid;
+  const list = JSON.parse((await env.LIMITS.get(key)) || "[]");
+  list.push({ f: from, t: text, ts: Date.now() });
+  await env.LIMITS.put(key, JSON.stringify(list.slice(-40)));
+}
+
+async function supportThread(request, env) {
+  const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
+  if (!uid) return Response.json({ error: "auth" }, { status: 401 });
+  if (!env.LIMITS) return Response.json({ list: [] });
+  return Response.json({ list: JSON.parse((await env.LIMITS.get("th:" + uid)) || "[]") });
 }
