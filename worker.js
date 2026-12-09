@@ -21,6 +21,7 @@ export default {
     }
     if (request.method === "POST" && path === "/api/generate") return generateApi(request, env);
     if (request.method === "GET" && path === "/api/task") return taskApi(request, env);
+        if (request.method === "POST" && path === "/api/video") return videoApi(request, env);
     if (request.method === "GET" && path === "/api/me") return meApi(request, env);
     if (request.method === "POST" && path === "/api/consent") return consentApi(request, env);
 
@@ -48,8 +49,12 @@ export default {
       return new Response("OK");
     }
 
-    if (request.method === "GET") return env.ASSETS.fetch(request);
+      if (request.method === "GET") return env.ASSETS.fetch(request);
     return new Response("Not found", { status: 404 });
+  },
+
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(processJobs(env).catch((e) => console.error("jobs error:", e.message)));
   },
 };
 
@@ -326,4 +331,110 @@ async function verifyTelegram(initData, botToken) {
   } catch {
     return null;
   }
+}
+/* ---------- Видео ---------- */
+const TAIL = " Keep the face, clothes and background consistent, natural realistic motion, no morphing, no distortion.";
+const VIDEO_PROMPTS = {
+  alive: "The person comes alive: natural blinking, subtle breathing, a gentle warm smile, tiny head movements. Static camera." + TAIL,
+  laugh: "The person laughs out loud naturally, shoulders shaking slightly, genuine joyful laughter with sound. Static camera." + TAIL,
+  wind: "Cinematic shot: a soft breeze moves the hair and clothes, the person looks at the camera with a calm confident expression, subtle camera drift." + TAIL,
+  dolly: "Slow cinematic dolly-in toward the person, shallow depth of field, soft film lighting, the person gives a slight smile and holds eye contact with the camera." + TAIL,
+  walk: "The person walks confidently toward the camera in slow motion, cinematic tracking shot, hair and clothes moving naturally." + TAIL,
+  wave: "The person waves at the camera with a friendly smile and says hello, natural gestures." + TAIL,
+  snow: "Gentle snow falls around the person, cozy winter atmosphere, visible warm breath, the person smiles softly and looks at the camera." + TAIL,
+  dance: "The person dances in place with fun, energetic but natural moves, upbeat mood, steady camera." + TAIL
+};
+
+async function uploadFile(env, blob) {
+  const fd = new FormData();
+  fd.append("file", blob, "photo.jpg");
+  const up = await cy(env, "/files", { method: "POST", body: fd });
+  if (!up.ok) throw await cyFail(up);
+  return (await up.json()).url;
+}
+
+async function videoApi(request, env) {
+  if (!env.BOT_TOKEN || !env.CYHUB_API_KEY) return Response.json({ error: "Видео ещё не настроено" }, { status: 503 });
+  const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
+  if (!uid) return Response.json({ error: "Открой приложение заново через Telegram." }, { status: 401 });
+  if (!env.LIMITS) return Response.json({ error: "Хранилище не настроено" }, { status: 503 });
+  if (!isAdmin(env, uid) && !(await env.LIMITS.get("cons:" + uid))) {
+    return Response.json({ error: "Сначала прими условия использования." }, { status: 403 });
+  }
+
+  let kind = "admin";
+  if (!isAdmin(env, uid)) {
+    const { user } = await getUser(env, uid);
+    if (user.paid < 1) return Response.json({ error: "Видео доступно в платных пакетах. Покупка появится совсем скоро." }, { status: 402 });
+    user.paid--;
+    await saveUser(env, uid, user);
+    kind = "paid";
+  }
+
+  try {
+    const data = await request.formData();
+    const prompt = VIDEO_PROMPTS[String(data.get("effect") || "")];
+    const photo = data.get("input_image_0");
+    if (!prompt) throw Object.assign(new Error("bad effect"), { code: "bad_input" });
+    if (!photo || typeof photo.arrayBuffer !== "function" || photo.size < 1 || photo.size > MAX_IMAGE || !TYPES.includes(photo.type)) {
+      throw Object.assign(new Error("bad photo"), { code: "bad_input" });
+    }
+    const url = await uploadFile(env, new Blob([await photo.arrayBuffer()], { type: photo.type }));
+    const r = await cy(env, "/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ model: "kling_pro", settings: { model_version: "v4.0-flash", prompt, start_frame: [url], length: 5, quality: "720p" } }),
+    });
+    if (!r.ok) throw await cyFail(r);
+    const id = (await r.json()).id;
+    const jobs = JSON.parse((await env.LIMITS.get("jobs")) || "[]");
+    jobs.push({ id, uid, kind, ts: Date.now(), tries: 0 });
+    await env.LIMITS.put("jobs", JSON.stringify(jobs));
+    return Response.json({ ok: true, task: id });
+  } catch (e) {
+    console.error("video error:", e.message);
+    await refund(env, uid, { ok: true, kind });
+    if (e.code === "bad_input") return Response.json({ error: "Выбери эффект и загрузи фото (JPG, PNG или WEBP)." }, { status: 400 });
+    if (e.code === "insufficient_funds") return Response.json({ error: "Сервис временно недоступен. Попытка не потрачена." }, { status: 503 });
+    return Response.json({ error: "Не удалось запустить видео. Попытка не потрачена." }, { status: 500 });
+  }
+}
+
+async function processJobs(env) {
+  const raw = await env.LIMITS.get("jobs");
+  const jobs = JSON.parse(raw || "[]");
+  if (!jobs.length) return;
+  const keep = [];
+  for (const j of jobs) {
+    try {
+      const r = await cy(env, "/tasks/" + j.id);
+      if (!r.ok) { keep.push(j); continue; }
+      const t = await r.json();
+      if (t.status === "succeeded") {
+        const art = t.result && t.result.artifacts && t.result.artifacts[0];
+        const f = art ? await cy(env, "/tasks/" + j.id + "/artifacts/" + art.index) : null;
+        if (!f || !f.ok) throw new Error("download failed");
+        const fd = new FormData();
+        fd.append("chat_id", String(j.uid));
+        fd.append("video", await f.blob(), "video.mp4");
+        fd.append("caption", "✨ Твоё видео готово! AI Bratishka");
+        fd.append("supports_streaming", "true");
+        const resp = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/sendVideo", { method: "POST", body: fd });
+        const jr = await resp.json();
+        if (!jr.ok) throw new Error("sendVideo: " + (jr.description || ""));
+      } else if (t.status === "failed" || t.status === "cancelled") {
+        await refund(env, j.uid, { ok: true, kind: j.kind });
+        await tg(env, "sendMessage", { chat_id: Number(j.uid), text: "Не удалось создать видео 😔 Попытка возвращена, попробуй ещё раз." });
+      } else if (Date.now() - j.ts > 45 * 60 * 1000) {
+        await tg(env, "sendMessage", { chat_id: Number(j.uid), text: "Видео заняло слишком долго и не получилось. Напиши в поддержку, если списалась попытка." });
+      } else {
+        keep.push(j);
+      }
+    } catch (e) {
+      console.error("job error:", e.message);
+      j.tries = (j.tries || 0) + 1;
+      if (j.tries < 5) keep.push(j);
+    }
+  }
+  await env.LIMITS.put("jobs", JSON.stringify(keep));
 }
