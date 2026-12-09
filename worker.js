@@ -22,6 +22,7 @@ export default {
     if (request.method === "POST" && path === "/api/generate") return generateApi(request, env);
     if (request.method === "GET" && path === "/api/task") return taskApi(request, env);
         if (request.method === "POST" && path === "/api/video") return videoApi(request, env);
+            if (request.method === "POST" && path === "/api/support") return supportApi(request, env);
     if (request.method === "GET" && path === "/api/me") return meApi(request, env);
     if (request.method === "POST" && path === "/api/consent") return consentApi(request, env);
 
@@ -146,7 +147,15 @@ async function handleUpdate(update, env, origin) {
   if (!m || !m.chat) return;
   const chatId = m.chat.id;
   const uid = m.from ? m.from.id : chatId;
-  const text = (m.text || m.caption || "").trim();
+    const text = (m.text || m.caption || "").trim();
+
+  if (isAdmin(env, uid) && m.reply_to_message && m.reply_to_message.text && text) {
+    const mm = m.reply_to_message.text.match(/\[id:(\d+)\]/);
+    if (mm) {
+      await tg(env, "sendMessage", { chat_id: Number(mm[1]), text: "Поддержка AI Bratishka:\n" + text });
+      return tg(env, "sendMessage", { chat_id: chatId, text: "Отправлено ✅" });
+    }
+  }
 
   if (text.startsWith("/start")) {
     await applyReferral(env, uid, text);
@@ -437,4 +446,16 @@ async function processJobs(env) {
     }
   }
   await env.LIMITS.put("jobs", JSON.stringify(keep));
+}
+async function supportApi(request, env) {
+  const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
+  if (!uid) return Response.json({ error: "Открой приложение заново через Telegram." }, { status: 401 });
+  if (!env.ADMIN_ID || !env.LIMITS) return Response.json({ error: "Поддержка ещё не настроена. Напиши на jonni00057@yandex.ru" }, { status: 503 });
+  let text = "";
+  try { text = String((await request.json()).text || "").trim().slice(0, 1000); } catch (e) {}
+  if (text.length < 5) return Response.json({ error: "Напиши чуть подробнее" }, { status: 400 });
+  if (await env.LIMITS.get("sup:" + uid)) return Response.json({ error: "Подожди минуту перед следующим сообщением" }, { status: 429 });
+  await env.LIMITS.put("sup:" + uid, "1", { expirationTtl: 60 });
+  await tg(env, "sendMessage", { chat_id: Number(env.ADMIN_ID), text: "🆘 Поддержка [id:" + uid + "]\n\n" + text + "\n\nОтветь на это сообщение (reply), и ответ уйдёт пользователю." });
+  return Response.json({ ok: true });
 }
