@@ -12,7 +12,15 @@
   }
   window.fetch = function (u, o) {
     if (u !== "/api/generate") return f0.apply(this, arguments);
-    var hdr = { "X-Telegram-Init-Data": (o && o.headers && o.headers["X-Telegram-Init-Data"]) || "" };
+    try {
+      if (o && o.body instanceof FormData) {
+        var pp = String(o.body.get("prompt") || "");
+        if (pp.indexOf("identity reference") >= 0 && pp.indexOf("IMPORTANT") < 0) {
+          o.body.set("prompt", pp + " IMPORTANT: fully transform the scene as described. Replace the original clothing, pose, accessories, props and background with the new ones. Only the person's face, hairstyle and skin tone must stay exactly the same.");
+        }
+      }
+    } catch (err) {}
+        var hdr = { "X-Telegram-Init-Data": (o && o.headers && o.headers["X-Telegram-Init-Data"]) || "" };
     return f0.apply(this, arguments).then(async function (r) {
       var a;
       try { a = await r.clone().json(); } catch (e) { return r; }
