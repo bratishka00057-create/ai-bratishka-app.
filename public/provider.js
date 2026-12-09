@@ -10,17 +10,34 @@
       fr.readAsDataURL(blob);
     });
   }
+
+  /* Шаблонные промты: убираем «сохрани одежду» от студии и пишем как новое фото по лицу */
+  function rewrite(p) {
+    var isTpl = /identity reference|as the reference|product reference/.test(p);
+    if (!isTpl) return p;
+    p = p.replace(/^Edit the supplied photograph\.[\s\S]*?User instruction:\s*/, "");
+    var m;
+    if ((m = p.match(/^Use the supplied photo as the identity reference:[^.]*\.\s*/))) {
+      return "Create a brand-new photograph. Use the reference image ONLY for the person's face, facial features, skin tone and hairstyle, which must look exactly like the person in the reference. The clothing, pose, props, background and lighting of the reference photo must NOT be kept: everything is new and must match this scene. Scene: " + p.slice(m[0].length);
+    }
+    if ((m = p.match(/^Use the supplied photo of the car as the reference:[^.]*\.\s*/))) {
+      return "Create a brand-new photograph of the exact same car from the reference (same model, body shape, color and wheels). Place it in a completely new setting. Scene: " + p.slice(m[0].length);
+    }
+    if ((m = p.match(/^Use the supplied photo as the product reference:[^.]*\.\s*/))) {
+      return "Create a brand-new product photograph of the exact same product from the reference (same shape, color, material, labels and details). Everything else is new. Scene: " + p.slice(m[0].length);
+    }
+    if ((m = p.match(/^Use the supplied photo as the reference for every person:[^.]*\.\s*/))) {
+      return "Create a brand-new photograph with all the people from the reference. Each person's face, hairstyle and skin tone must look exactly like in the reference. Clothing, poses, props and background are new. Scene: " + p.slice(m[0].length);
+    }
+    return p;
+  }
+
   window.fetch = function (u, o) {
     if (u !== "/api/generate") return f0.apply(this, arguments);
     try {
-      if (o && o.body instanceof FormData) {
-        var pp = String(o.body.get("prompt") || "");
-        if (pp.indexOf("identity reference") >= 0 && pp.indexOf("IMPORTANT") < 0) {
-          o.body.set("prompt", pp + " IMPORTANT: fully transform the scene as described. Replace the original clothing, pose, accessories, props and background with the new ones. Only the person's face, hairstyle and skin tone must stay exactly the same.");
-        }
-      }
+      if (o && o.body instanceof FormData) o.body.set("prompt", rewrite(String(o.body.get("prompt") || "")));
     } catch (err) {}
-        var hdr = { "X-Telegram-Init-Data": (o && o.headers && o.headers["X-Telegram-Init-Data"]) || "" };
+    var hdr = { "X-Telegram-Init-Data": (o && o.headers && o.headers["X-Telegram-Init-Data"]) || "" };
     return f0.apply(this, arguments).then(async function (r) {
       var a;
       try { a = await r.clone().json(); } catch (e) { return r; }
