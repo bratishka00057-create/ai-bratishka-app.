@@ -50,7 +50,7 @@
 
   var f2 = window.fetch;
   window.fetch = function (u) {
-    if (u === "/api/generate" && !has()) {
+      if ((u === "/api/generate" || u === "/api/video") && !has()) {
       cm.hidden = false;
       return Promise.resolve(new Response(JSON.stringify({ error: "Подтверди условия и нажми «Создать» ещё раз." }), { status: 400, headers: { "Content-Type": "application/json" } }));
     }
