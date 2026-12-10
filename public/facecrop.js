@@ -29,8 +29,8 @@
       if (!faces.length) return { why: "Лицо на фото не найдено" };
       var b = faces.map(function (f) { return f.boundingBox; }).sort(function (a, c) { return c.width * c.height - a.width * a.height; })[0];
       var cx = b.originX + b.width / 2;
-      var w = b.width * 2.1, h = b.height * 2.6;
-      var left = Math.max(0, cx - w / 2), top = Math.max(0, b.originY - b.height * 0.65);
+            var w = b.width * 1.7, h = b.height * 1.65;
+      var left = Math.max(0, cx - w / 2), top = Math.max(0, b.originY - b.height * 0.55);
       var right = Math.min(cv.width, cx + w / 2), bottom = Math.min(cv.height, top + h);
       var cw = right - left, ch = bottom - top;
       if (cw < 120 || ch < 120) return { why: "Лицо на фото слишком маленькое" };
