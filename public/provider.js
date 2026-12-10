@@ -1,6 +1,5 @@
 (function () {
-  /* 1 = шаблоны пишутся как «новое фото по лицу» (версия, давшая костюм)
-     0 = как при первом подключении: запрос уходит без переделки */
+  /* 1 = шаблоны пишутся как «новое фото по лицу»; 0 = запрос уходит без переделки */
   var MODE = 1;
 
   var f0 = window.fetch;
@@ -15,13 +14,21 @@
     });
   }
 
+  function ratioFor(p) {
+    if (/identity reference/.test(p)) return "3:4";
+    if (/car as the reference/.test(p)) return "4:3";
+    if (/product reference/.test(p)) return "1:1";
+    if (/reference for every person/.test(p)) return "4:3";
+    return "";
+  }
+
   function rewrite(p) {
     if (!MODE) return p;
     if (!/identity reference|as the reference|product reference/.test(p)) return p;
     p = p.replace(/^Edit the supplied photograph\.[\s\S]*?User instruction:\s*/, "");
     var m;
     if ((m = p.match(/^Use the supplied photo as the identity reference:[^.]*\.\s*/))) {
-          return "Edit this photo. Keep the person's face, hairstyle, beard and skin tone exactly as they are. Change everything else in two steps. Step 1: remove ALL clothing and jewelry the person is wearing in the photo (including the shirt, hoodie, jacket and any chain or necklace) and dress the person in the outfit described in the scene below; if the scene does not describe an outfit, choose clothing that fits the scene and is clearly different from the photo. Step 2: replace the background, pose and props with the scene. Scene: " + p.slice(m[0].length);
+      return "The reference image is a close-up of a person's face. Create a brand-new vertical photograph of this exact person: the face, facial features, skin tone, hairstyle and beard must be an exact match to the reference. Everything below the face is new: the body, clothing, pose, props, background and lighting are not in the reference and must be created to match this scene. Show the person from the waist up with natural body proportions, no stretching or distortion. Scene: " + p.slice(m[0].length);
     }
     if ((m = p.match(/^Use the supplied photo of the car as the reference:[^.]*\.\s*/))) {
       return "Create a brand-new photograph of the exact same car from the reference (same model, body shape, color and wheels). Place it in a completely new setting. Scene: " + p.slice(m[0].length);
@@ -38,7 +45,11 @@
   window.fetch = function (u, o) {
     if (u !== "/api/generate") return f0.apply(this, arguments);
     try {
-      if (o && o.body instanceof FormData) o.body.set("prompt", rewrite(String(o.body.get("prompt") || "")));
+      if (o && o.body instanceof FormData) {
+        var pp = String(o.body.get("prompt") || ""), rt = ratioFor(pp);
+        o.body.set("prompt", rewrite(pp));
+        if (rt) o.body.set("ratio", rt);
+      }
     } catch (err) {}
     var hdr = { "X-Telegram-Init-Data": (o && o.headers && o.headers["X-Telegram-Init-Data"]) || "" };
     return f0.apply(this, arguments).then(async function (r) {
