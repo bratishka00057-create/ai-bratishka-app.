@@ -95,13 +95,14 @@
     if (navigator.canShare && navigator.canShare({ files: [f] })) return navigator.share({ files: [f] }).catch(function () {});
     dl(blob);
   }
-  function viewer(it) {
+  function viewer(it, back) {
+    back = back || gallery;
     var url = URL.createObjectURL(it.blob);
     show("Работа", '<img class="big" src="' + url + '" alt=""><div class="row2"><button class="pb main" id="vd">Скачать</button><button class="pb" id="vs">Поделиться</button><button class="pb" id="vx">Удалить</button><button class="pb" id="vb">Назад</button></div>');
     $("#vd").onclick = function () { dl(it.blob); };
     $("#vs").onclick = function () { shareBlob(it.blob); };
-    $("#vx").onclick = function () { del(it.id).then(gallery); };
-    $("#vb").onclick = gallery;
+       $("#vx").onclick = function () { del(it.id).then(back); };
+    $("#vb").onclick = back;
   }
   function gallery() {
     all().then(function (l) {
@@ -118,7 +119,13 @@
         var d = new Date(it.id).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
         return '<div class="hr"><img src="' + URL.createObjectURL(it.blob) + '" alt=""><div><small>' + d + "</small><p>" + esc(it.prompt || "Без описания") + '</p></div><button class="pb" data-i="' + i + '">Повторить</button></div>';
       }).join(""));
-      pg.querySelectorAll(".pb").forEach(function (b) {
+           pg.querySelectorAll(".hr").forEach(function (row, i) {
+        row.querySelectorAll("img, div").forEach(function (el) {
+          el.style.cursor = "pointer";
+          el.onclick = function () { viewer(l[i], history); };
+        });
+      });
+       pg.querySelectorAll(".pb").forEach(function (b) {
         b.onclick = function () {
           var it = l[Number(b.dataset.i)];
           closePg();
