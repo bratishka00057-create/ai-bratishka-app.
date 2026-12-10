@@ -7,7 +7,7 @@
   }
 
   add("m", [
-    ["Портреты","💼","Босс в офисе","A confident man in a tailored suit in a modern glass office with a city view, serious calm look, soft window light."],
+        ["Портреты","💼","Босс в офисе","A confident man wearing a tailored navy suit jacket over a crisp white shirt with a tie, in a modern glass office with a city view, serious calm look, soft window light. Formal business attire, not casual clothing."],
     ["Портреты","🪓","Лесоруб","A rugged man in a plaid flannel shirt beside a wooden cabin in a pine forest, morning mist, warm sunlight."],
     ["Автомобили","🏍","Байкер","A man in a leather jacket next to a classic motorcycle on an empty desert highway at sunset."],
     ["Автомобили","🚘","У спорткара","A man leaning casually on a luxury sports car in front of a modern glass building at dusk, city lights, no visible brand badges."],
