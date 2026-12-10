@@ -21,7 +21,7 @@
     p = p.replace(/^Edit the supplied photograph\.[\s\S]*?User instruction:\s*/, "");
     var m;
     if ((m = p.match(/^Use the supplied photo as the identity reference:[^.]*\.\s*/))) {
-      return "Create a brand-new photograph. Use the reference image ONLY for the person's face, facial features, skin tone and hairstyle, which must look exactly like the person in the reference. The clothing, pose, props, background and lighting of the reference photo must NOT be kept: everything is new and must match this scene. Scene: " + p.slice(m[0].length);
+          return "Create a brand-new photograph. Use the reference image ONLY for the person's face, facial features, skin tone and hairstyle, which must look exactly like the person in the reference. The clothing, pose, props, background and lighting of the reference photo must NOT be kept: everything is new and must match this scene. Scene: " + p.slice(m[0].length) + " The outfit must be clearly different from the reference photo: a different type of garment and a different color that fits the scene.";
     }
     if ((m = p.match(/^Use the supplied photo of the car as the reference:[^.]*\.\s*/))) {
       return "Create a brand-new photograph of the exact same car from the reference (same model, body shape, color and wheels). Place it in a completely new setting. Scene: " + p.slice(m[0].length);
