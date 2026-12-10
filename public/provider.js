@@ -1,4 +1,8 @@
 (function () {
+  /* 1 = шаблоны пишутся как «новое фото по лицу» (версия, давшая костюм)
+     0 = как при первом подключении: запрос уходит без переделки */
+  var MODE = 1;
+
   var f0 = window.fetch;
   var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
   function json(o, status) { return new Response(JSON.stringify(o), { status: status || 200, headers: { "Content-Type": "application/json" } }); }
@@ -11,23 +15,13 @@
     });
   }
 
-  /* формат кадра по типу шаблона */
-  function ratioFor(p) {
-    if (/identity reference/.test(p)) return "3:4";
-    if (/car as the reference/.test(p)) return "4:3";
-    if (/product reference/.test(p)) return "1:1";
-    if (/reference for every person/.test(p)) return "4:3";
-    return "";
-  }
-
-  /* Шаблонные промты: убираем «сохрани одежду» от студии и пишем как новое фото по лицу */
   function rewrite(p) {
-    var isTpl = /identity reference|as the reference|product reference/.test(p);
-    if (!isTpl) return p;
+    if (!MODE) return p;
+    if (!/identity reference|as the reference|product reference/.test(p)) return p;
     p = p.replace(/^Edit the supplied photograph\.[\s\S]*?User instruction:\s*/, "");
     var m;
     if ((m = p.match(/^Use the supplied photo as the identity reference:[^.]*\.\s*/))) {
-      return "Create a brand-new vertical portrait photograph. Use the reference image ONLY for the person's face, facial features, skin tone and hairstyle, which must be an exact, photorealistic match to the person in the reference: same face shape, eyes, eyebrows, nose, lips, beard and hairline, with no beautifying, slimming or age change. The clothing, pose, props, background and lighting of the reference photo must NOT be kept: dress the person in the outfit that fits this scene. Composition: waist-up medium shot, the person large in the frame and clearly the main subject, natural proportions, no stretching or distortion. Scene: " + p.slice(m[0].length);
+      return "Create a brand-new photograph. Use the reference image ONLY for the person's face, facial features, skin tone and hairstyle, which must look exactly like the person in the reference. The clothing, pose, props, background and lighting of the reference photo must NOT be kept: everything is new and must match this scene. Scene: " + p.slice(m[0].length);
     }
     if ((m = p.match(/^Use the supplied photo of the car as the reference:[^.]*\.\s*/))) {
       return "Create a brand-new photograph of the exact same car from the reference (same model, body shape, color and wheels). Place it in a completely new setting. Scene: " + p.slice(m[0].length);
@@ -44,11 +38,7 @@
   window.fetch = function (u, o) {
     if (u !== "/api/generate") return f0.apply(this, arguments);
     try {
-      if (o && o.body instanceof FormData) {
-        var pp = String(o.body.get("prompt") || ""), rt = ratioFor(pp);
-        o.body.set("prompt", rewrite(pp));
-        if (rt) o.body.set("ratio", rt);
-      }
+      if (o && o.body instanceof FormData) o.body.set("prompt", rewrite(String(o.body.get("prompt") || "")));
     } catch (err) {}
     var hdr = { "X-Telegram-Init-Data": (o && o.headers && o.headers["X-Telegram-Init-Data"]) || "" };
     return f0.apply(this, arguments).then(async function (r) {
