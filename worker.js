@@ -199,7 +199,7 @@ async function cyFail(r) {
 }
 
 async function startPhoto(env, prompt, photo, ratio) {
-  const settings = { model: "nano-banana-2-1", prompt, size: photo ? "auto" : ratio, resolution: "1K", output_format: "jpg" };
+    const settings = { model: "nano-banana-2-1", prompt, size: ratio, resolution: "1K", output_format: "jpg" };
   if (photo) {
     const fd = new FormData();
     fd.append("file", photo, "photo.jpg");
