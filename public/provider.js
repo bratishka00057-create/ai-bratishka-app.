@@ -3,6 +3,7 @@
   var MODE = 1;
 
   var f0 = window.fetch;
+  var $ = function (s) { return document.querySelector(s); };
   var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
   function json(o, status) { return new Response(JSON.stringify(o), { status: status || 200, headers: { "Content-Type": "application/json" } }); }
   function b64(blob) {
@@ -12,6 +13,28 @@
       fr.onerror = rej;
       fr.readAsDataURL(blob);
     });
+  }
+  function shrink(f) {
+    return createImageBitmap(f).then(function (b) {
+      var s = Math.min(1, 1536 / Math.max(b.width, b.height)), c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(b.width * s)); c.height = Math.max(1, Math.round(b.height * s));
+      c.getContext("2d").drawImage(b, 0, 0, c.width, c.height);
+      return new Promise(function (r) { c.toBlob(r, "image/jpeg", 0.9); });
+    });
+  }
+
+  /* второе фото (необязательно) */
+  var pv = $("#prev"), ph2 = null, lb2 = null;
+  if (pv) {
+    var box = document.createElement("div");
+    box.innerHTML = '<label class="file" style="margin-top:12px!important"><input type="file" id="photo2" accept="image/jpeg,image/png,image/webp"><span id="fname2">＋ Второе фото (необязательно): лицо получится точнее</span></label>';
+    pv.parentNode.insertBefore(box, pv.nextSibling);
+    ph2 = $("#photo2"); lb2 = $("#fname2");
+    ph2.addEventListener("change", function () { lb2.textContent = ph2.files[0] ? "Второе фото выбрано ✓" : "＋ Второе фото (необязательно): лицо получится точнее"; });
+    var studio = $("#studio");
+    if (studio) new MutationObserver(function () {
+      if (!studio.hidden) { ph2.value = ""; lb2.textContent = "＋ Второе фото (необязательно): лицо получится точнее"; }
+    }).observe(studio, { attributes: true, attributeFilter: ["hidden"] });
   }
 
   function ratioFor(p) {
@@ -28,7 +51,7 @@
     p = p.replace(/^Edit the supplied photograph\.[\s\S]*?User instruction:\s*/, "");
     var m;
     if ((m = p.match(/^Use the supplied photo as the identity reference:[^.]*\.\s*/))) {
-      return "The reference image is a close-up of a person's face. Create a brand-new vertical photograph of this exact person: the face, facial features, skin tone, hairstyle and beard must be an exact match to the reference. Everything below the face is new: the body, clothing, pose, props, background and lighting are not in the reference and must be created to match this scene. Show the person from the waist up with natural body proportions, no stretching or distortion. Scene: " + p.slice(m[0].length);
+      return "Создай реалистичную вертикальную фотографию человека с загруженных фотографий. Максимально точно сохрани его лицо: черты, пол, возраст, причёску, бороду, телосложение и естественную текстуру кожи, без подмены и ретуши. Одежда, поза, фон и предметы с загруженных фотографий не сохраняются: человек одет, расположен и освещён так, как описано в сцене. Реалистичная съёмка на камеру смартфона, естественный свет, реалистичные текстуры, без фильтров и ИИ-глянца. Сцена: " + p.slice(m[0].length);
     }
     if ((m = p.match(/^Use the supplied photo of the car as the reference:[^.]*\.\s*/))) {
       return "Create a brand-new photograph of the exact same car from the reference (same model, body shape, color and wheels). Place it in a completely new setting. Scene: " + p.slice(m[0].length);
@@ -42,36 +65,37 @@
     return p;
   }
 
-  window.fetch = function (u, o) {
+  window.fetch = async function (u, o) {
     if (u !== "/api/generate") return f0.apply(this, arguments);
     try {
       if (o && o.body instanceof FormData) {
         var pp = String(o.body.get("prompt") || ""), rt = ratioFor(pp);
         o.body.set("prompt", rewrite(pp));
         if (rt) o.body.set("ratio", rt);
+        var f2 = ph2 && ph2.files && ph2.files[0];
+        if (f2 && o.body.get("input_image_0")) o.body.set("input_image_1", await shrink(f2), "photo2.jpg");
       }
     } catch (err) {}
     var hdr = { "X-Telegram-Init-Data": (o && o.headers && o.headers["X-Telegram-Init-Data"]) || "" };
-    return f0.apply(this, arguments).then(async function (r) {
-      var a;
-      try { a = await r.clone().json(); } catch (e) { return r; }
-      if (!r.ok || !a.task) return r;
-      var t0 = Date.now();
-      while (Date.now() - t0 < 180000) {
-        await sleep(3500);
-        var s;
-        try { s = await f0("/api/task?id=" + encodeURIComponent(a.task), { headers: hdr }); } catch (e) { continue; }
-        var ct = s.headers.get("Content-Type") || "";
-        if (ct.indexOf("application/json") === 0) {
-          var j = await s.json().catch(function () { return {}; });
-          if (j.status === "failed") return json({ error: j.error || "Не удалось создать изображение." }, 500);
-          continue;
-        }
-        if (!s.ok) continue;
-        var blob = await s.blob();
-        return json({ image: await b64(blob), left: a.left });
+    var r = await f0.apply(this, arguments);
+    var a;
+    try { a = await r.clone().json(); } catch (e) { return r; }
+    if (!r.ok || !a.task) return r;
+    var t0 = Date.now();
+    while (Date.now() - t0 < 180000) {
+      await sleep(3500);
+      var s;
+      try { s = await f0("/api/task?id=" + encodeURIComponent(a.task), { headers: hdr }); } catch (e) { continue; }
+      var ct = s.headers.get("Content-Type") || "";
+      if (ct.indexOf("application/json") === 0) {
+        var j = await s.json().catch(function () { return {}; });
+        if (j.status === "failed") return json({ error: j.error || "Не удалось создать изображение." }, 500);
+        continue;
       }
-      return json({ error: "Создание заняло слишком долго. Проверь Историю чуть позже или попробуй снова." }, 504);
-    });
+      if (!s.ok) continue;
+      var blob = await s.blob();
+      return json({ image: await b64(blob), left: a.left });
+    }
+    return json({ error: "Создание заняло слишком долго. Проверь Историю чуть позже или попробуй снова." }, 504);
   };
 })();
