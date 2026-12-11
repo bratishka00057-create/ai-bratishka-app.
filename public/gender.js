@@ -7,7 +7,7 @@
   }
 
   add("m", [
-        ["Портреты","💼","Босс в офисе","A confident man wearing a tailored navy suit jacket over a crisp white shirt with a tie, in a modern glass office with a city view, serious calm look, soft window light. Formal business attire, not casual clothing."],
+    ["Портреты","💼","Босс в офисе","A confident man sitting at a large walnut desk in a corner office on a high floor, wearing a tailored navy suit jacket over a crisp white shirt and a dark silk tie, one hand resting on the desk, a laptop, a leather notebook and a pen in front of him; the camera is slightly to the side at eye level; floor-to-ceiling windows behind him show a city skyline in soft daylight; warm recessed ceiling lights, calm confident look."],
     ["Портреты","🪓","Лесоруб","A rugged man in a plaid flannel shirt beside a wooden cabin in a pine forest, morning mist, warm sunlight."],
     ["Автомобили","🏍","Байкер","A man in a leather jacket next to a classic motorcycle on an empty desert highway at sunset."],
     ["Автомобили","🚘","У спорткара","A man leaning casually on a luxury sports car in front of a modern glass building at dusk, city lights, no visible brand badges."],
@@ -33,7 +33,7 @@
     ["Путешествия и локации","🥐","Парижское кафе","A woman at a small sidewalk cafe table in Paris with a croissant and coffee, soft morning light."],
     ["Кино и постеры","👑","Принцесса","A woman as a fairy-tale princess in an elegant gown inside a grand castle hall, warm candle light."],
     ["Кино и постеры","🧚","Фея","A woman as a forest fairy with delicate translucent wings in a glowing enchanted forest, soft sparkles."],
-    ["Мода и журнальные обложки","🌟","Красная дорожка","A woman in an elegant evening gown on a red carpet, camera flashes in the background, glamorous pose."]
+    ["Мода и журнальные обложки","🌟","Красная дорожка","A woman standing on a red carpet at a premiere, wearing a floor-length emerald satin evening gown with thin straps and elegant drop earrings, hair styled in soft waves, one hand lightly on her hip, turned three-quarters toward the camera with a calm confident look; a backdrop wall and a row of photographers with flashing cameras behind her; warm flash lighting, night event."],
   ]);
 
   window.TPL_EXTRA = (window.TPL_EXTRA || []).concat(X);
