@@ -252,7 +252,10 @@ async function generateApi(request, env) {
       return Response.json({ error: slotMessage(slot) }, { status: slot.reason === "config" ? 503 : 429 });
     }
 
-    const id = await startPhoto(env, prompt, file, ratio);
+      const second = data.get("input_image_1");
+    const photos = file ? [file] : [];
+    if (file && second && typeof second.arrayBuffer === "function" && second.size > 0 && second.size <= MAX_IMAGE && TYPES.includes(second.type)) photos.push(new Blob([await second.arrayBuffer()], { type: second.type }));
+    const id = await startPhotoMulti(env, prompt, photos, ratio);
     await env.LIMITS.put("task:" + id, JSON.stringify({ uid, kind: slot.kind, refunded: false }), { expirationTtl: 86400 });
     return Response.json({ task: id, left: slot.left });
   } catch (e) {
@@ -475,4 +478,19 @@ async function supportThread(request, env) {
   if (!uid) return Response.json({ error: "auth" }, { status: 401 });
   if (!env.LIMITS) return Response.json({ list: [] });
   return Response.json({ list: JSON.parse((await env.LIMITS.get("th:" + uid)) || "[]") });
+}
+async function startPhotoMulti(env, prompt, photos, ratio) {
+  const settings = { model: "nano-banana-3", prompt, size: ratio, resolution: "1K" };
+  if (photos.length) {
+    const urls = [];
+    for (const ph of photos) urls.push(await uploadFile(env, ph));
+    settings.image_urls = urls;
+  }
+  const r = await cy(env, "/tasks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+    body: JSON.stringify({ model: "banana_pro", settings }),
+  });
+  if (!r.ok) throw await cyFail(r);
+  return (await r.json()).id;
 }
