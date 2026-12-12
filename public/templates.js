@@ -56,6 +56,7 @@
   var st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
 
   (window.TPL_EXTRA || []).forEach(function (x) { T.push(x); }); (window.TPL_TOP || []).slice().reverse().forEach(function (x) { T.unshift(x); }); (window.CATS_FIRST || []).forEach(function (c) { CATS.unshift(c); });
+    T.forEach(function (t) { var r = (window.TPL_RICH || {})[t.n]; if (!r) return; var k = t.p.match(/^Use the supplied photo[^.]*\.\s*/), e = t.p.match(/ (Photorealistic|High detail)[^]*$/); t.p = (k ? k[0] : "") + r + (e ? e[0] : ""); });
     var sec = null;
   document.querySelectorAll("section").forEach(function (s) {
     var h = s.querySelector("h2"); if (h && h.textContent.indexOf("Шаблоны") === 0) sec = s;
