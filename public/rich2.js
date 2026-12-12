@@ -1,0 +1,45 @@
+(function () {
+  var T = " Show the full new outfit clearly in the frame; do not keep the clothing from the reference photos.";
+  var R = {
+    "Конный клуб": "A woman at a countryside equestrian club, wearing a classic beige trench coat belted at the waist over a white shirt, slim riding trousers and tall brown leather riding boots, standing beside a chestnut horse and gently holding its bridle, a stable and a wooden fence behind her in soft overcast light; three-quarter shot showing the whole outfit and the horse.",
+    "Теннисный клуб": "A woman at a clay tennis court in autumn, wearing a beige trench coat over a short dark skirt and tall black boots, holding a tennis racket, golden autumn trees behind her; three-quarter shot showing the whole outfit.",
+    "Шопинг в городе": "A woman on a sunny city street with boutique windows, wearing a stylish camel coat, a white knit top and wide jeans, carrying several paper shopping bags; three-quarter shot showing the whole outfit.",
+    "Спа-день": "A woman in a calm luxury spa with candles and towels, wearing a white terry bathrobe with her hair wrapped in a towel, holding a cup of herbal tea; waist-up shot.",
+    "Парижское кафе": "A woman at a small sidewalk cafe table in Paris, wearing a beige trench coat, a striped Breton top and a silk neck scarf, with a croissant and a coffee in front of her, Haussmann-style buildings behind; waist-up shot.",
+    "Кофейня и книга": "A woman in a cozy cafe by a window, wearing an oversized cream knit sweater, holding a book and a coffee cup, soft daylight; waist-up shot.",
+    "Цветочная лавка": "A woman in a bright flower shop, wearing a linen apron over a light blouse, surrounded by fresh bouquets and holding a bunch of peonies; waist-up shot.",
+    "Весенний сад": "A woman in a blooming spring garden, wearing a light floral midi dress, soft pastel light and blossoming trees behind; three-quarter shot showing the whole dress.",
+    "Байкер": "A man leaning on a classic motorcycle on an empty desert highway at sunset, wearing a black leather biker jacket, a plain t-shirt, dark jeans and boots; three-quarter shot showing the whole outfit.",
+    "У спорткара": "A man leaning casually on a luxury sports car in front of a modern glass building at dusk, wearing a tailored dark overcoat over a knit sweater and dark trousers; city lights behind; three-quarter shot.",
+    "Бизнес-джет": "A man stepping out of a private jet onto an airfield at sunrise, wearing a smart casual navy blazer over a white shirt and chinos, golden light; three-quarter shot.",
+    "На яхте": "A man on the deck of a white yacht at sea on a sunny day, wearing a white linen shirt with rolled sleeves, navy shorts and sunglasses, relaxed pose; three-quarter shot.",
+    "Рыбалка на рассвете": "A man fishing at a calm misty lake at dawn, wearing an olive waterproof jacket and a cap, holding a fishing rod, soft golden light; three-quarter shot.",
+    "Тренировочный зал": "A man in a boxing gym with chalk dust, wearing a sleeveless training top and shorts with boxing gloves, dramatic rim light, intense look; waist-up shot.",
+    "Париж": "The person stands on a Paris street with the Eiffel Tower behind, wearing a stylish beige trench coat and a silk scarf, soft morning light; three-quarter shot.",
+    "Токио ночью": "The person walks in Tokyo at night among neon signs, wearing a dark bomber jacket over a white tee and slim trousers, cinematic neon reflections; three-quarter shot.",
+    "Санторини": "The person on Santorini terraces with white buildings and blue domes, wearing light summer clothes (a white linen shirt, or a white sundress), bright Mediterranean sun; three-quarter shot.",
+    "Нью-Йорк": "The person on a New York street with tall buildings and yellow taxis, wearing a classic dark wool overcoat and a scarf, golden hour light; three-quarter shot.",
+    "Дубай": "The person in Dubai with a glittering skyline and a modern skyscraper behind, wearing an elegant light linen suit (or a flowing elegant light dress), warm evening light; three-quarter shot.",
+    "Альпы": "The person in the Swiss Alps with snowy peaks and green meadows behind, wearing a red ski jacket, a beanie and sunglasses, crisp clear air; three-quarter shot.",
+    "Бали": "The person on a tropical beach in Bali with palm trees and turquoise water, wearing a light linen shirt and shorts (or a flowy summer dress), soft sunset; three-quarter shot.",
+    "Венеция": "The person beside a canal in Venice with gondolas and old colorful buildings, wearing an elegant dark coat and a scarf; three-quarter shot.",
+    "Рим": "The person near the Colosseum in Rome, wearing a light summer outfit with sunglasses, warm stone and golden afternoon light; three-quarter shot.",
+    "Исландия": "The person in Iceland under the northern lights on a snowy landscape, wearing a thick winter parka with a fur-trimmed hood and gloves; three-quarter shot.",
+    "Сафари": "The person on an African safari at sunset with savanna and acacia trees behind, wearing a khaki safari shirt, a wide-brim hat and sturdy boots; three-quarter shot.",
+    "Лондон": "The person in London with a red double-decker bus and a classic clock tower behind, wearing a tailored dark peacoat and a wool scarf, soft overcast light; three-quarter shot.",
+    "Новый год": "New Year celebration: the person wears a cozy festive red knit sweater, standing by a decorated tree with glowing lights in a warm room; waist-up shot.",
+    "Рождество": "Cozy Christmas by the fireplace: the person wears a chunky knitted Christmas sweater with a mug in hands, warm candles and stockings behind; waist-up shot.",
+    "Зимняя сказка": "A magical snowy landscape: the person wears a warm long white coat, a knitted hat and a scarf, soft snow falling, twilight blue light; three-quarter shot.",
+    "День рождения": "Birthday party: the person wears a festive party outfit and a small party hat, holding a cake with candles, balloons and confetti around; waist-up shot.",
+    "Весенний букет": "The person wears a light spring outfit (a pastel dress or a pastel shirt) and holds a large bouquet of spring flowers in a blooming garden; waist-up shot.",
+    "День влюблённых": "A romantic scene: the person wears an elegant deep red outfit (a burgundy dress or shirt) with soft red and pink bokeh hearts and candle light behind; waist-up shot.",
+    "Хэллоуин": "Halloween night: the person wears a classic witch or wizard costume with a pointed hat and a black cape, carved pumpkins and candles around, friendly spooky mood, not scary; waist-up shot.",
+    "Спорт": "An athletic portrait in a modern gym: the person wears a fitted sleeveless training top and shorts, dramatic rim light, energetic mood; waist-up shot.",
+    "Геймер": "A gamer portrait in a dark room lit by colorful RGB lights: the person wears an oversized hoodie and a headset around the neck, monitor glow behind; waist-up shot.",
+    "Музыкант": "A musician on stage with colorful spotlights and haze: the person wears a stage outfit with a leather jacket, headphones on, concert energy; waist-up shot.",
+    "Тревел-блогер": "A travel blogger outdoors: the person wears a light jacket and a backpack, a scenic blurred landscape behind, bright natural light; waist-up shot.",
+    "Профессионал": "A clean professional profile portrait: the person wears a navy blazer over a white shirt, neutral background, approachable smile; waist-up shot."
+  };
+  Object.keys(R).forEach(function (k) { R[k] += T; });
+  window.TPL_RICH = Object.assign(window.TPL_RICH || {}, R);
+})();
