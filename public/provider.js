@@ -27,17 +27,18 @@
   var pv = $("#prev"), ph2 = null, lb2 = null;
   if (pv) {
     var box = document.createElement("div");
-    box.innerHTML = '<label class="file" style="margin-top:12px!important"><input type="file" id="photo2" accept="image/jpeg,image/png,image/webp"><span id="fname2">＋ Второе фото (необязательно): лицо получится точнее</span></label>';
+    box.innerHTML = '<label class="file" style="margin-top:12px!important"><input type="file" id="photo2" accept="image/jpeg,image/png,image/webp"><span id="fname2">＋ Второе фото: в полный рост (для некоторых шаблонов обязательно)</span></label>';
     pv.parentNode.insertBefore(box, pv.nextSibling);
     ph2 = $("#photo2"); lb2 = $("#fname2");
-    ph2.addEventListener("change", function () { lb2.textContent = ph2.files[0] ? "Второе фото выбрано ✓" : "＋ Второе фото (необязательно): лицо получится точнее"; });
+    ph2.addEventListener("change", function () { lb2.textContent = ph2.files[0] ? "Второе фото выбрано ✓" : "＋ Второе фото: в полный рост (для некоторых шаблонов обязательно)"; });
     var studio = $("#studio");
     if (studio) new MutationObserver(function () {
-      if (!studio.hidden) { ph2.value = ""; lb2.textContent = "＋ Второе фото (необязательно): лицо получится точнее"; }
+      if (!studio.hidden) { ph2.value = ""; lb2.textContent = "＋ Второе фото: в полный рост (для некоторых шаблонов обязательно)"; }
     }).observe(studio, { attributes: true, attributeFilter: ["hidden"] });
   }
 
   function ratioFor(p) {
+    if (/\[RAW\]/.test(p)) return /3:4|вертикальн/i.test(p) ? "3:4" : /4:3/.test(p) ? "4:3" : "";
     if (/identity reference/.test(p)) return "3:4";
     if (/car as the reference/.test(p)) return "4:3";
     if (/product reference/.test(p)) return "1:1";
@@ -46,12 +47,16 @@
   }
 
   function rewrite(p) {
+    if (p.indexOf("[RAW]") >= 0) {
+      p = p.replace(/^Edit the supplied photograph\.[\s\S]*?User instruction:\s*/, "");
+      return p.replace("[RAW]", "").trim();
+    }
     if (!MODE) return p;
     if (!/identity reference|as the reference|product reference/.test(p)) return p;
     p = p.replace(/^Edit the supplied photograph\.[\s\S]*?User instruction:\s*/, "");
     var m;
     if ((m = p.match(/^Use the supplied photo as the identity reference:[^.]*\.\s*/))) {
-      return "Создай реалистичную вертикальную фотографию человека с загруженных фотографий. Максимально точно сохрани его лицо: черты, пол, возраст, причёску, бороду, телосложение и естественную текстуру кожи, без подмены и ретуши. Одежда, поза, фон и предметы с загруженных фотографий не сохраняются: человек одет, расположен и освещён так, как описано в сцене. Кадр: средний план по пояс, не крупный план лица и не селфи; наряд из описания сцены обязателен и хорошо виден. Кадр: средний план по пояс или в три четверти, человек занимает примерно половину высоты кадра, это не крупный план лица и не селфи. Одежда у человека должна быть новой и подходить сцене, никогда не одежда с загруженных фото. Реалистичная съёмка на камеру смартфона, естественный свет, реалистичные текстуры, без фильтров и ИИ-глянца. Сцена: " + p.slice(m[0].length);
+      return "Создай реалистичную вертикальную фотографию человека с загруженных фотографий. Максимально точно сохрани его лицо: черты, пол, возраст, причёску, бороду, телосложение и естественную текстуру кожи, без подмены и ретуши. Одежда, поза, фон и предметы с загруженных фотографий не сохраняются: человек одет, расположен и освещён так, как описано в сцене. Кадр: средний план по пояс или в три четверти, человек занимает примерно половину высоты кадра, это не крупный план лица и не селфи. Одежда у человека должна быть новой и подходить сцене, никогда не одежда с загруженных фото. Реалистичная съёмка на камеру смартфона, естественный свет, реалистичные текстуры, без фильтров и ИИ-глянца. Сцена: " + p.slice(m[0].length);
     }
     if ((m = p.match(/^Use the supplied photo of the car as the reference:[^.]*\.\s*/))) {
       return "Create a brand-new photograph of the exact same car from the reference (same model, body shape, color and wheels). Place it in a completely new setting. Scene: " + p.slice(m[0].length);
@@ -70,6 +75,9 @@
     try {
       if (o && o.body instanceof FormData) {
         var pp = String(o.body.get("prompt") || ""), rt = ratioFor(pp);
+        if (/\[RAW\]/.test(pp) && /двум загруженным/.test(pp) && !(ph2 && ph2.files && ph2.files[0])) {
+          return json({ error: "Для этого шаблона нужны два фото: первое с лицом крупно, второе в полный рост. Добавь второе фото ниже." }, 400);
+        }
         o.body.set("prompt", rewrite(pp));
         if (rt) o.body.set("ratio", rt);
         var f2 = ph2 && ph2.files && ph2.files[0];
