@@ -70,7 +70,7 @@
   window.fetch = function (u) {
     var isGen = u === "/api/generate";
     var pr = isGen ? $("#prompt").value : "";
-    var tpl = isGen && window.__tpl && pr.indexOf(window.__tpl.label) >= 0 ? window.__tpl : null;
+        var tpl = isGen && window.__tpl && pr.indexOf(window.__tpl.label.trim()) >= 0 ? window.__tpl : null;
     return f1.apply(this, arguments).then(function (r) {
       if (isGen && r.ok) {
         r.clone().json().then(function (a) {
