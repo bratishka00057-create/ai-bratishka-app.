@@ -237,7 +237,7 @@ async function generateApi(request, env) {
     const width = Number(data.get("width") || 1024);
     const height = Number(data.get("height") || 1024);
     if (!prompt) return Response.json({ error: "Напиши описание" }, { status: 400 });
-    if (prompt.length > 1700) return Response.json({ error: "Описание слишком длинное" }, { status: 400 });
+        if (prompt.length > 4500) return Response.json({ error: "Описание слишком длинное" }, { status: 400 });
     let file = null;
     if (photo && typeof photo.arrayBuffer === "function" && photo.size > 0) {
       if (photo.size > MAX_IMAGE) return Response.json({ error: "Фото слишком большое" }, { status: 413 });
