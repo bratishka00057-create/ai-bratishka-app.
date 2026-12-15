@@ -129,16 +129,16 @@
     if (hit) hit.click();
   });
 
-  var f0 = window.fetch;
+   var f0 = window.fetch;
   window.fetch = function (u, o) {
     try {
       if (u === "/api/generate" && o && o.body instanceof FormData && window.__tpl) {
-        var t = window.__tpl, p = String(o.body.get("prompt") || "");
-        if (p.indexOf(t.label) >= 0) {
+        var t = window.__tpl, p = String(o.body.get("prompt") || ""), lab = t.label.trim(), at = p.indexOf(lab);
+        if (at >= 0) {
           if (t.photo && !o.body.get("input_image_0")) {
             return Promise.resolve(new Response(JSON.stringify({ error: "Для этого шаблона загрузи своё фото." }), { status: 400, headers: { "Content-Type": "application/json" } }));
           }
-          var extra = p.slice(p.indexOf(t.label) + t.label.length).trim();
+          var extra = p.slice(at + lab.length).trim();
           o.body.set("prompt", t.prompt + (extra ? " Additional wishes: " + extra : ""));
         }
       }
