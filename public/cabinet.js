@@ -60,7 +60,12 @@
       var c = document.createElement("div");
       c.className = "card";
       c.innerHTML = '<b>Техническая поддержка</b><span class="pgd">Что-то не работает или есть вопрос? Напиши нам, переписка сохраняется здесь.</span><div class="row2"><button class="pb main" id="supbtn">Открыть диалог</button></div>';
+            var bc = document.createElement("div");
+      bc.className = "card";
+      bc.innerHTML = '<b>Пополнить баланс</b><span class="pgd">Фото 30 ₽, видео 170 ₽. Любая сумма, оплата в чате с ботом.</span><div class="row2"><button class="pb main" id="buybtn">Пополнить баланс</button></div>';
+      pg.insertBefore(bc, pg.querySelector(".lf"));
       pg.insertBefore(c, pg.querySelector(".lf"));
+      $("#buybtn").onclick = function () { var u = "https://t.me/AI_Bratishka_AI_bot?start=buy"; if (tg && tg.openTelegramLink) tg.openTelegramLink(u); else window.open(u); };
       $("#supbtn").onclick = open;
     }
   }).observe(pg, { childList: true });
