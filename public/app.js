@@ -60,7 +60,7 @@
   go.parentNode.insertBefore(left, go);
   function showLeft(d) {
     if (d.admin) left.textContent = "Безлимит";
-    else if (d.free != null) left.textContent = "Осталось генераций: " + (d.free + d.paid) + ". Пригласи друга и получи ещё.";
+        else if (d.free != null) left.textContent = "Баланс: " + d.bal + " ₽" + (d.free ? " · бесплатных фото: " + d.free : "") + ". Фото " + d.price_photo + " ₽, видео " + d.price_video + " ₽.";
   }
   new MutationObserver(function () { if (!$("#studio").hidden) me().then(showLeft); })
     .observe($("#studio"), { attributes: true, attributeFilter: ["hidden"] });
@@ -78,7 +78,7 @@
           var b = atob(a.image), u8 = new Uint8Array(b.length);
           for (var i = 0; i < b.length; i++) u8[i] = b.charCodeAt(i);
           put({ id: Date.now(), prompt: pr, tpl: tpl, blob: new Blob([u8], { type: "image/png" }) });
-          if (a.left != null) left.textContent = "Осталось генераций: " + a.left;
+                    if (a.left != null) left.textContent = "Осталось: " + a.left;
         }).catch(function () {});
       }
       return r;
@@ -86,7 +86,8 @@
   };
 
   /* --- экраны --- */
-  function dl(blob) {
+    function dl(blob) {
+    if (window.__saveToChat) return window.__saveToChat(blob);
     var l = document.createElement("a"); l.href = URL.createObjectURL(blob); l.download = "AI-Bratishka.png";
     document.body.appendChild(l); l.click(); l.remove();
   }
@@ -98,7 +99,7 @@
   function viewer(it, back) {
     back = back || gallery;
     var url = URL.createObjectURL(it.blob);
-    show("Работа", '<img class="big" src="' + url + '" alt=""><div class="row2"><button class="pb main" id="vd">Скачать</button><button class="pb" id="vs">Поделиться</button><button class="pb" id="vx">Удалить</button><button class="pb" id="vb">Назад</button></div>');
+    show("Работа", '<img class="big" src="' + url + '" alt=""><div class="row2"><button class="pb main" id="vd">Сохранить</button><button class="pb" id="vs">Поделиться</button><button class="pb" id="vx">Удалить</button><button class="pb" id="vb">Назад</button></div>');
     $("#vd").onclick = function () { dl(it.blob); };
     $("#vs").onclick = function () { shareBlob(it.blob); };
        $("#vx").onclick = function () { del(it.id).then(back); };
@@ -143,7 +144,7 @@
     var u = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) || {};
     show("Профиль", '<div class="card"><b>' + esc(u.first_name || "Гость") + '</b><span class="pgd" id="bal">Загружаю баланс…</span></div><div class="card"><b>Пригласи друга</b><span class="pgd">За каждого нового друга, который запустит бота, ты получишь +1 бесплатную генерацию.</span><div class="lnk" id="lk"></div><div class="row2"><button class="pb main" id="cp">Скопировать</button><button class="pb" id="sh">Поделиться</button></div></div>');
     me().then(function (d) {
-      $("#bal").textContent = d.admin ? "Безлимит" : d.free != null ? "Генераций: " + (d.free + d.paid) + " · Приглашено друзей: " + d.refs : "Не удалось загрузить баланс";
+      $("#bal").textContent = d.admin ? "Безлимит" : d.free != null ? ""Баланс: " + d.bal + " ₽ · бесплатных фото: " + d.free + " · Приглашено друзей: " + d.refs : "Не удалось загрузить баланс";
       if (!d.link) return;
       $("#lk").textContent = d.link;
       $("#cp").onclick = function () { (navigator.clipboard ? navigator.clipboard.writeText(d.link) : Promise.reject()).then(function () { $("#cp").textContent = "Скопировано ✓"; }).catch(function () { $("#cp").textContent = "Выдели ссылку вручную"; }); };
