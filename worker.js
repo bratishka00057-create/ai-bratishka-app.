@@ -8,7 +8,8 @@ const FREE_PER_FRIEND = 1;   // бонус за каждого приглашё�
 const REF_MAX = 10;          // максимум друзей, за которых даётся бонус
 const FREE_DAILY_CAP = 50;   // всего бесплатных проб в день на весь сервис
 
-const PRICE_PHOTO = 30;      // цена одного фото, ₽
+const PHOTO_PRICES = { "1K": 30, "2K": 36, "4K": 45 }; // цены фото по качеству, ₽
+const PRICE_PHOTO = PHOTO_PRICES["1K"];
 const PRICE_VIDEO = 170;     // цена одного видео (5 сек), ₽
 const TOPUP = [100, 300, 500, 1000, 2000]; // кнопки пополнения, ₽
 const TOPUP_MIN = 50, TOPUP_MAX = 15000;
@@ -85,11 +86,12 @@ const saveUser = (env, uid, user) => env.LIMITS.put("usr:" + uid, JSON.stringify
 const capUsed = async (env) => Number((await env.LIMITS.get("g:" + today())) || 0);
 const setCap = (env, n) => env.LIMITS.put("g:" + today(), String(Math.max(0, n)), { expirationTtl: 172800 });
 
-async function takeSlot(env, uid) {
+async function takeSlot(env, uid, price) {
+  price = price || PRICE_PHOTO;
   if (isAdmin(env, uid)) return { ok: true, kind: "admin", left: "безлимит", cost: 0 };
   if (!env.LIMITS) return { ok: false, reason: "config" };
   const { user } = await getUser(env, uid);
-  if (user.free > 0) {
+  if (user.free > 0 && price === PRICE_PHOTO) {
     const used = await capUsed(env);
     if (used < FREE_DAILY_CAP) {
       user.free--;
@@ -97,12 +99,12 @@ async function takeSlot(env, uid) {
       await setCap(env, used + 1);
       return { ok: true, kind: "free", left: "баланс " + user.bal + " ₽", cost: 0 };
     }
-    if (user.bal < PRICE_PHOTO) return { ok: false, reason: "cap" };
+    if (user.bal < price) return { ok: false, reason: "cap" };
   }
-  if (user.bal >= PRICE_PHOTO) {
-    user.bal -= PRICE_PHOTO;
+  if (user.bal >= price) {
+    user.bal -= price;
     await saveUser(env, uid, user);
-    return { ok: true, kind: "paid", left: "баланс " + user.bal + " ₽", cost: PRICE_PHOTO };
+    return { ok: true, kind: "paid", left: "баланс " + user.bal + " ₽", cost: price };
   }
   return { ok: false, reason: "none" };
 }
@@ -229,8 +231,8 @@ async function cyFail(r) {
   return err;
 }
 
-async function startPhoto(env, prompt, photos, ratio) {
-  const settings = { model: "nano-banana-3", prompt, size: ratio, resolution: "1K" };
+async function startPhoto(env, prompt, photos, ratio, quality) {
+  const settings = { model: "nano-banana-3", prompt, size: ratio, resolution: quality || "1K" };
   if (photos.length) {
     const urls = [];
     for (const ph of photos) urls.push(await uploadFile(env, ph));
@@ -278,12 +280,14 @@ async function generateApi(request, env) {
     const wantRatio = String(data.get("ratio") || "");
     const ratio = ["1:1", "3:4", "4:3", "2:3", "3:2", "4:5", "5:4", "9:16", "16:9"].includes(wantRatio) ? wantRatio : (width > height * 1.2 ? "4:3" : height > width * 1.2 ? "3:4" : "1:1");
 
-    slot = await takeSlot(env, uid);
+      const qraw = String(data.get("quality") || "1K");
+    const quality = PHOTO_PRICES[qraw] ? qraw : "1K";
+    slot = await takeSlot(env, uid, PHOTO_PRICES[quality]);
     if (!slot.ok) {
       return Response.json({ error: slotMessage(slot) }, { status: slot.reason === "config" ? 503 : 429 });
     }
 
-    const id = await startPhoto(env, prompt, files, ratio);
+        const id = await startPhoto(env, prompt, files, ratio, quality);
     await env.LIMITS.put("task:" + id, JSON.stringify({ uid, kind: slot.kind, cost: slot.cost, refunded: false }), { expirationTtl: 86400 });
     return Response.json({ task: id, left: slot.left });
   } catch (e) {
@@ -331,10 +335,10 @@ async function meApi(request, env) {
   const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
   if (!uid) return Response.json({ error: "auth" }, { status: 401 });
   const link = "https://t.me/" + BOT_USERNAME + "?start=ref_" + uid;
-  if (isAdmin(env, uid)) return Response.json({ admin: true, free: 0, bal: 0, refs: 0, link });
+    if (isAdmin(env, uid)) return Response.json({ admin: true, free: 0, bal: 0, refs: 0, link, prices: { photo: PHOTO_PRICES, video: PRICE_VIDEO } });
   if (!env.LIMITS) return Response.json({ error: "config" }, { status: 503 });
   const { user } = await getUser(env, uid);
-  return Response.json({ free: user.free, bal: user.bal, refs: user.refs || 0, link, price_photo: PRICE_PHOTO, price_video: PRICE_VIDEO });
+    return Response.json({ free: user.free, bal: user.bal, refs: user.refs || 0, link, price_photo: PRICE_PHOTO, price_video: PRICE_VIDEO, prices: { photo: PHOTO_PRICES, video: PRICE_VIDEO } });
 }
 
 async function consentApi(request, env) {
