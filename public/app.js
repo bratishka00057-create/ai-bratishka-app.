@@ -60,7 +60,7 @@
   go.parentNode.insertBefore(left, go);
   function showLeft(d) {
     if (d.admin) left.textContent = "Безлимит";
-        else if (d.free != null) left.textContent = "Баланс: " + d.bal + " ₽" + (d.free ? " · бесплатных фото: " + d.free : "") + ". Фото " + d.price_photo + " ₽, видео " + d.price_video + " ₽.";
+    else if (d.free != null) left.textContent = "Баланс: " + d.bal + " ₽" + (d.free ? " · бесплатных фото: " + d.free : "") + ". Фото " + d.price_photo + " ₽, видео " + d.price_video + " ₽.";
   }
   new MutationObserver(function () { if (!$("#studio").hidden) me().then(showLeft); })
     .observe($("#studio"), { attributes: true, attributeFilter: ["hidden"] });
@@ -70,7 +70,7 @@
   window.fetch = function (u) {
     var isGen = u === "/api/generate";
     var pr = isGen ? $("#prompt").value : "";
-        var tpl = isGen && window.__tpl && pr.indexOf(window.__tpl.label.trim()) >= 0 ? window.__tpl : null;
+    var tpl = isGen && window.__tpl && pr.indexOf(window.__tpl.label.trim()) >= 0 ? window.__tpl : null;
     return f1.apply(this, arguments).then(function (r) {
       if (isGen && r.ok) {
         r.clone().json().then(function (a) {
@@ -78,7 +78,7 @@
           var b = atob(a.image), u8 = new Uint8Array(b.length);
           for (var i = 0; i < b.length; i++) u8[i] = b.charCodeAt(i);
           put({ id: Date.now(), prompt: pr, tpl: tpl, blob: new Blob([u8], { type: "image/png" }) });
-                    if (a.left != null) left.textContent = "Осталось: " + a.left;
+          if (a.left != null) left.textContent = "Осталось: " + a.left;
         }).catch(function () {});
       }
       return r;
@@ -86,7 +86,7 @@
   };
 
   /* --- экраны --- */
-    function dl(blob) {
+  function dl(blob) {
     if (window.__saveToChat) return window.__saveToChat(blob);
     var l = document.createElement("a"); l.href = URL.createObjectURL(blob); l.download = "AI-Bratishka.png";
     document.body.appendChild(l); l.click(); l.remove();
@@ -102,7 +102,7 @@
     show("Работа", '<img class="big" src="' + url + '" alt=""><div class="row2"><button class="pb main" id="vd">Сохранить</button><button class="pb" id="vs">Поделиться</button><button class="pb" id="vx">Удалить</button><button class="pb" id="vb">Назад</button></div>');
     $("#vd").onclick = function () { dl(it.blob); };
     $("#vs").onclick = function () { shareBlob(it.blob); };
-       $("#vx").onclick = function () { del(it.id).then(back); };
+    $("#vx").onclick = function () { del(it.id).then(back); };
     $("#vb").onclick = back;
   }
   function gallery() {
@@ -120,13 +120,13 @@
         var d = new Date(it.id).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
         return '<div class="hr"><img src="' + URL.createObjectURL(it.blob) + '" alt=""><div><small>' + d + "</small><p>" + esc(it.prompt || "Без описания") + '</p></div><button class="pb" data-i="' + i + '">Повторить</button></div>';
       }).join(""));
-           pg.querySelectorAll(".hr").forEach(function (row, i) {
+      pg.querySelectorAll(".hr").forEach(function (row, i) {
         row.querySelectorAll("img, div").forEach(function (el) {
           el.style.cursor = "pointer";
           el.onclick = function () { viewer(l[i], history); };
         });
       });
-       pg.querySelectorAll(".pb").forEach(function (b) {
+      pg.querySelectorAll(".pb").forEach(function (b) {
         b.onclick = function () {
           var it = l[Number(b.dataset.i)];
           closePg();
@@ -144,7 +144,7 @@
     var u = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) || {};
     show("Профиль", '<div class="card"><b>' + esc(u.first_name || "Гость") + '</b><span class="pgd" id="bal">Загружаю баланс…</span></div><div class="card"><b>Пригласи друга</b><span class="pgd">За каждого нового друга, который запустит бота, ты получишь +1 бесплатную генерацию.</span><div class="lnk" id="lk"></div><div class="row2"><button class="pb main" id="cp">Скопировать</button><button class="pb" id="sh">Поделиться</button></div></div>');
     me().then(function (d) {
-      $("#bal").textContent = d.admin ? "Безлимит" : d.free != null ? ""Баланс: " + d.bal + " ₽ · бесплатных фото: " + d.free + " · Приглашено друзей: " + d.refs : "Не удалось загрузить баланс";
+      $("#bal").textContent = d.admin ? "Безлимит" : d.free != null ? "Баланс: " + d.bal + " ₽ · бесплатных фото: " + d.free + " · Приглашено друзей: " + d.refs : "Не удалось загрузить баланс";
       if (!d.link) return;
       $("#lk").textContent = d.link;
       $("#cp").onclick = function () { (navigator.clipboard ? navigator.clipboard.writeText(d.link) : Promise.reject()).then(function () { $("#cp").textContent = "Скопировано ✓"; }).catch(function () { $("#cp").textContent = "Выдели ссылку вручную"; }); };
