@@ -114,7 +114,8 @@
     'Мода и журнальные обложки|Шопинг в городе|f': 'city-shopping.jpg',
     'Мода и журнальные обложки|Спа-день|f': 'spa-day.jpg',
     'Кино и постеры|Фея|f': 'forest-fairy.jpg',
-    'Тренды|Вечером на гелике|m': 'evening-g-class.jpg'
+    'Тренды|Вечером на гелике|m': 'evening-g-class.jpg',
+    'Тренды|Зимняя роскошь|f': 'winter-luxury.jpg'
   };
 
   function draw() {
@@ -158,7 +159,7 @@
       title:t.n,kind:"photo",src:cover?"/template-covers/"+cover:null,
       description:t.photo?"Загрузи свою фотографию, чтобы создать похожий кадр.":"Создай изображение по готовому описанию."
     });
-    window.__tpl = { prompt: t.p, photo: t.photo, label: "Шаблон «" + t.n + "». Пожелания: " };
+    window.__tpl = { prompt: t.p, photo: t.photo, ratio: t.ratio, label: "Шаблон «" + t.n + "». Пожелания: " };
     document.getElementById("prompt").value = window.__tpl.label;
     var hit = document.querySelector('.hit[aria-label="Создать вау"]');
     if (hit) hit.click();
@@ -175,6 +176,7 @@
           }
           var extra = p.slice(at + lab.length).trim();
           o.body.set("prompt", t.prompt + (extra ? " Additional wishes: " + extra : ""));
+          if (t.ratio) o.body.set("ratio", t.ratio);
         }
       }
     } catch (err) {}
