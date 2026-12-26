@@ -1,4 +1,5 @@
 // One globally coordinated Durable Object for monetary state. No KV read-modify-write.
+export const BONUS_RULES = Object.freeze({ start: 1, perFriend: 1, maxFriends: 10, dailyFree: 50 });
 export class GenerationLedger {
   constructor(state, env) { this.storage = state.storage; this.env = env; }
   async fetch(request) {
@@ -19,12 +20,12 @@ export class GenerationLedger {
     }
     return this.storage.transaction(async tx => {
       const userKey = uid => "user:" + uid;
-      const defaults = () => ({ free: 1, bal: 0, refs: 0 });
+      const defaults = () => ({ free: BONUS_RULES.start, bal: 0, refs: 0, pendingRefs: 0 });
       const readUser = async (uid, seed) => {
         if (!validUid(uid)) throw Error("uid");
         let u = await tx.get(userKey(uid));
         if (u) return { user: u, isNew: false };
-        u = seed ? { free: Math.max(0, Number(seed.free) || 0), bal: Math.max(0, Number(seed.bal ?? (seed.paid || 0)*30) || 0), refs: Math.max(0, Number(seed.refs) || 0) } : defaults();
+        u = seed ? { free: Math.max(0, Number(seed.free) || 0), bal: Math.max(0, Number(seed.bal ?? (seed.paid || 0)*30) || 0), refs: Math.max(0, Number(seed.refs) || 0), pendingRefs: 0 } : defaults();
         await tx.put(userKey(uid), u);
         return { user: u, isNew: !seed };
       };
@@ -45,11 +46,17 @@ export class GenerationLedger {
         return {user, duplicate:false};
       }
       if (cmd === "referral") {
-        const { isNew } = await readUser(a.uid, a.seed);
-        if (!isNew || !validUid(a.inviter) || a.uid === a.inviter) return {ok:false};
-        const inviter = await tx.get(userKey(a.inviter)) || (a.inviterSeed ? (await readUser(a.inviter, a.inviterSeed)).user : null);
-        if (!inviter || inviter.refs >= 10) return {ok:false};
-        inviter.refs++; inviter.free++; await save(a.inviter, inviter); return {ok:true};
+        const uid = String(a.uid), inviterId = String(a.inviter);
+        const { isNew, user } = await readUser(uid, a.seed);
+        if (!isNew || !validUid(inviterId) || uid === inviterId) return {ok:false};
+        const inviter = await tx.get(userKey(inviterId)) || (a.inviterSeed ? (await readUser(inviterId, a.inviterSeed)).user : null);
+        if (!inviter || inviter.refs >= BONUS_RULES.maxFriends) return {ok:false};
+        // Link once at first registration, credit only after first successful generation.
+        user.referrer = inviterId;
+        inviter.pendingRefs = (inviter.pendingRefs || 0) + 1;
+        await save(uid, user);
+        await save(inviterId, inviter);
+        return {ok:true,pending:true};
       }
       if (cmd === "reserve") {
         if (!validUid(a.uid) || !["photo","video"].includes(a.media) || ![30,36,45,170].includes(a.price) || !/^[a-zA-Z0-9-]{16,80}$/.test(a.id)) throw Error("reservation");
@@ -66,10 +73,13 @@ export class GenerationLedger {
         let kind = "paid", cost = a.price;
         const freeKey = "free:" + day, used = Number(await tx.get(freeKey)||0);
         if (a.admin) {kind="admin";cost=0;}
-        else if (a.media==="photo" && a.price===30 && user.free>0 && used<50) {
+        else if (a.media==="photo" && a.price===30 && user.free>0) {
+          // A quoted free attempt must never silently become a paid one.
+          if (used >= BONUS_RULES.dailyFree) return {ok:false,reason:"cap"};
           kind="free";cost=0;user.free--;await tx.put(freeKey,used+1);
-        } else if (user.bal>=cost) user.bal-=cost;
-        else return {ok:false,reason:user.free>0 && used>=50?"cap":"none"};
+        } else if (a.requireFree) return {ok:false,reason:"free_empty"};
+        else if (user.bal>=cost) user.bal-=cost;
+        else return {ok:false,reason:"none"};
         await save(a.uid,user);
         const job={id:a.id,uid:a.uid,kind,cost,media:a.media,day,status:"starting",ts:now};
         await putJob(job);
@@ -94,9 +104,27 @@ export class GenerationLedger {
           if(j.kind==="free"){user.free++;const k="free:"+j.day;await tx.put(k,Math.max(0,Number(await tx.get(k)||0)-1));}
           await save(j.uid,user);
         }
+        let awardedTo = null;
+        if (a.status === "succeeded" && user.referrer) {
+          const inviterId = user.referrer;
+          delete user.referrer;
+          await save(j.uid,user);
+          const inviter = await tx.get(userKey(inviterId));
+          if (inviter) {
+            inviter.pendingRefs = Math.max(0,(inviter.pendingRefs || 0)-1);
+            if (inviter.refs < BONUS_RULES.maxFriends) {
+              inviter.refs++;
+              inviter.free += BONUS_RULES.perFriend;
+              awardedTo = inviterId;
+            }
+            await save(inviterId,inviter);
+          }
+        }
         j.status=a.status;j.finished=now;
         await tx.put("active:"+j.uid,Math.max(0,Number(await tx.get("active:"+j.uid)||0)-1));
-        await putJob(j);return j;
+        await putJob(j);
+        // Delivery hint only for the transition, never replayed on duplicate settles.
+        return awardedTo ? {...j,awardedTo} : j;
       }
       return null;
     });

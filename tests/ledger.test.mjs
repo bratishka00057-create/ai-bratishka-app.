@@ -22,3 +22,70 @@ test("paid refund restored once",async()=>{let d=setup();await d.run("credit",{u
 test("concurrent jobs stay separately tracked, ownership enforced",async()=>{let d=setup();await reserve(d,1,{uid:"1"});await reserve(d,2,{uid:"2"});assert.equal((await d.run("pending",{})).length,2);assert.equal(await d.run("get",{uid:"2",id:id(1)}),null);assert.equal((await d.run("history",{uid:"1"})).length,1);});
 test("administrator bounded",async()=>{let d=setup();assert.ok((await reserve(d,1,{admin:true})).ok);assert.equal((await reserve(d,2,{admin:true})).reason,"rate");assert.ok((await reserve(d,3,{admin:true,now:now+6000})).ok);assert.equal((await reserve(d,4,{admin:true,now:now+12000})).reason,"rate");});
 test("preview rejects generation and production webhook without credentials",async()=>{let env={PREVIEW_MODE:"1",GENERATION_ENABLED:"0"};for(const path of ["/api/generate","/api/video"]){let r=await worker.fetch(new Request("https://preview.example"+path,{method:"POST"}),env,{});assert.equal(r.status,503);}let r=await worker.fetch(new Request("https://preview.example/setup"),env,{});assert.equal(r.status,403);r=await worker.fetch(new Request("https://preview.example/webhook",{method:"POST"}),env,{});assert.equal(r.status,403);});
+
+test("welcome bonus once, legacy balances and bonuses preserved", async()=>{
+  const d=setup();
+  assert.equal((await d.run("user",{uid:"1"})).user.free,1);
+  assert.equal((await d.run("user",{uid:"1"})).isNew,false);
+  assert.deepEqual((await d.run("user",{uid:"2",seed:{free:3,bal:81,refs:4}})).user,{free:3,bal:81,refs:4,pendingRefs:0});
+  assert.equal((await d.run("referral",{uid:"2",inviter:"1"})).ok,false);
+});
+test("referral pending until successful work, failure and retry do not pay twice",async()=>{
+  const d=setup();
+  await d.run("user",{uid:"1"});
+  const results=await Promise.all([d.run("referral",{uid:"2",inviter:"1"}),d.run("referral",{uid:"2",inviter:"1"})]);
+  assert.equal(results.filter(x=>x.ok).length,1);
+  let u=(await d.run("user",{uid:"1"})).user;
+  assert.equal(u.free,1);assert.equal(u.pendingRefs,1);assert.equal(u.refs,0);
+  await reserve(d,1,{uid:"2"});
+  await d.run("settle",{id:id(1),status:"failed",now});
+  assert.equal((await d.run("user",{uid:"1"})).user.free,1);
+  assert.equal((await d.run("user",{uid:"2"})).user.free,1);
+  await reserve(d,2,{uid:"2",now:now+6000});
+  const settled=await Promise.all([d.run("settle",{id:id(2),status:"succeeded"}),d.run("settle",{id:id(2),status:"succeeded"})]);
+  assert.equal(settled.filter(x=>x.awardedTo==="1").length,1);
+  u=(await d.run("user",{uid:"1"})).user;
+  assert.equal(u.free,2);assert.equal(u.refs,1);assert.equal(u.pendingRefs,0);
+  assert.equal((await d.run("referral",{uid:"2",inviter:"1"})).ok,false);
+});
+test("reject self-referrals, existing accounts, nonexistent inviter, and relinking",async()=>{
+  const d=setup();
+  await d.run("user",{uid:"1"});await d.run("user",{uid:"3"});
+  assert.equal((await d.run("referral",{uid:"4",inviter:"4"})).ok,false);
+  assert.equal((await d.run("referral",{uid:"5",inviter:"999"})).ok,false);
+  assert.equal((await d.run("referral",{uid:"3",inviter:"1"})).ok,false);
+  assert.ok((await d.run("referral",{uid:"6",inviter:"1"})).ok);
+  assert.equal((await d.run("referral",{uid:"6",inviter:"3"})).ok,false);
+  assert.equal((await d.run("user",{uid:"6"})).user.referrer,"1");
+});
+test("referral cap is atomic even with concurrent successful friends",async()=>{
+  const d=setup();
+  await d.run("user",{uid:"1",seed:{free:0,refs:9,bal:0}});
+  await d.run("referral",{uid:"2",inviter:"1"});await d.run("referral",{uid:"3",inviter:"1"});
+  await reserve(d,1,{uid:"2"});await reserve(d,2,{uid:"3"});
+  const out=await Promise.all([d.run("settle",{id:id(1),status:"succeeded"}),d.run("settle",{id:id(2),status:"succeeded"})]);
+  assert.equal(out.filter(x=>x.awardedTo).length,1);
+  const u=(await d.run("user",{uid:"1"})).user;
+  assert.equal(u.refs,10);assert.equal(u.free,1);assert.equal(u.pendingRefs,0);
+  assert.equal((await d.run("referral",{uid:"4",inviter:"1"})).ok,false);
+});
+test("daily free cap preserves free credit and paid funds",async()=>{
+  const d=setup();
+  for(let n=1;n<=50;n++)assert.equal((await reserve(d,n,{uid:String(n+100)})).job.kind,"free");
+  await d.run("credit",{uid:"1",key:"pay:1",amount:100});
+  assert.equal((await reserve(d,51)).reason,"cap");
+  let u=(await d.run("user",{uid:"1"})).user;
+  assert.equal(u.free,1);assert.equal(u.bal,100);
+  await d.run("settle",{id:id(1),status:"failed"});
+  assert.equal((await reserve(d,52)).job.kind,"free");
+});
+test("free quote cannot debit rubles after credit used, premium quality and video are not free",async()=>{
+  const d=setup();await d.run("credit",{uid:"1",key:"pay",amount:300});
+  assert.equal((await reserve(d,1)).job.kind,"free");
+  assert.equal((await reserve(d,2,{requireFree:true,now:now+6000})).reason,"free_empty");
+  assert.equal((await d.run("user",{uid:"1"})).user.bal,300);
+  await d.run("credit",{uid:"2",key:"pay2",amount:300});
+  assert.equal((await reserve(d,3,{uid:"2",price:36})).job.kind,"paid");
+  assert.equal((await reserve(d,4,{uid:"2",media:"video",price:170,now:now+6000})).job.kind,"paid");
+  assert.equal((await d.run("user",{uid:"2"})).user.free,1);
+});

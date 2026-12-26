@@ -101,7 +101,10 @@
 
   var f0 = window.fetch;
   window.fetch = async function (u, o) {
-    if (u === "/api/generate" && o && o.body instanceof FormData) o.body.set("quality", q);
+    if (u === "/api/generate" && o && o.body instanceof FormData) {
+      o.body.set("quality", q);
+      if (isFree() && !me.admin) o.body.set("billing", "free");
+    }
     var r = await f0.apply(this, arguments);
     if (u === "/api/generate" || u === "/api/video") setTimeout(refresh, 800);
     return r;

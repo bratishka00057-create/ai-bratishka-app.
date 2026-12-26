@@ -219,8 +219,8 @@
     var u = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) || {};
     var signed=!!(tg&&tg.initData);
     show("Профиль", '<div class="account-head"><div class="account-avatar">'+esc((u.first_name||"Г").slice(0,1).toUpperCase())+'</div><div><h2>'+esc(u.first_name||"Гость")+'</h2><p>'+esc(u.username?"@"+u.username:signed?"Аккаунт Telegram":"Войди через Telegram")+'</p></div></div>'+
-      '<div class="balance-card"><span>Твой баланс</span><strong id="bal">—</strong><p id="balance-note">'+(signed?"Загружаю баланс…":"Вход через Telegram необходим")+'</p><div class="balance-stats"><div><strong id="free-count">—</strong><small>Бесплатные фото</small></div><div><strong id="ref-count">—</strong><small>Приглашённые</small></div></div><button class="pb main" id="buybtn" disabled>Пополнить баланс</button></div>'+
-      '<h2 class="section-title">Пригласить друга</h2><div class="card referral-card"><b>+1 бесплатная генерация</b><p class="pgd">За каждого нового друга, который запустит бота.</p><div class="lnk" id="lk" hidden></div><div class="row2"><button class="pb" id="ref-copy" disabled>Копировать ссылку</button><button class="pb" id="ref-share" disabled>Поделиться</button></div><p class="pgd" id="ref-note">'+(signed?"":"Ссылка доступна после входа.")+'</p></div>');
+      '<div class="balance-card"><span>Твой баланс</span><strong id="bal">—</strong><p id="balance-note">'+(signed?"Загружаю баланс…":"Вход через Telegram необходим")+'</p><div class="balance-stats"><div><strong id="free-count">—</strong><small>Бесплатные фото</small></div><div><strong id="ref-count">—</strong><small>Бонусы за друзей</small></div></div><button class="pb main" id="buybtn" disabled>Пополнить баланс</button></div>'+
+      '<h2 class="section-title">Пригласить друга</h2><div class="card referral-card"><b>+1 бесплатная генерация</b><p class="pgd">Друг впервые запускает бота по твоей ссылке и создаёт первую работу. Ты получаешь бесплатное фото 1K (до 10 друзей).</p><div class="lnk" id="lk" hidden></div><div class="row2"><button class="pb" id="ref-copy" disabled>Копировать ссылку</button><button class="pb" id="ref-share" disabled>Поделиться</button></div><p class="pgd" id="ref-note">'+(signed?"Загружаю приглашения…":"Ссылка доступна после входа.")+'</p></div>');
     var target=pg.querySelector("#bal");
     if(!signed)return;
     me().then(function (d) {
@@ -232,6 +232,9 @@
       if(d.refs!=null)pg.querySelector("#ref-count").textContent=d.refs;
       // Preview has no payment credentials; cabinet attaches only an explicitly enabled action.
       if(d.bal!=null&&!window.__previewSafe)buy.disabled=false;
+      var note=pg.querySelector("#ref-note");
+      note.textContent=d.ref_max!=null?"Начислено: "+(d.refs||0)+" / "+d.ref_max+" · Ждут первой работы: "+(d.pending_refs||0):"Ссылка доступна при входе.";
+      if (d.err || d.error) note.textContent="Не удалось загрузить приглашения.";
       if (!d.link) return;
       var lk=pg.querySelector("#lk"),cp=pg.querySelector("#ref-copy"),sh=pg.querySelector("#ref-share");
       lk.hidden=false;lk.textContent=d.link;cp.disabled=false;sh.disabled=false;

@@ -1,14 +1,12 @@
-import { GenerationLedger } from "./ledger.js";
+import { GenerationLedger, BONUS_RULES } from "./ledger.js";
 export { GenerationLedger };
 const BOT_USERNAME = "AI_Bratishka_AI_bot";
 const CYHUB = "https://api.cyhub.ai/v1";
 const MAX_IMAGE = 5 * 1024 * 1024;
 const TYPES = ["image/jpeg", "image/png", "image/webp"];
 
-const FREE_START = 1;        // бесплатных проб новому человеку
-const FREE_PER_FRIEND = 1;   // бонус за каждого приглашённого друга
-const REF_MAX = 10;          // максимум друзей, за которых даётся бонус
-const FREE_DAILY_CAP = 50;   // всего бесплатных проб в день на весь сервис
+const FREE_PER_FRIEND = BONUS_RULES.perFriend;
+const REF_MAX = BONUS_RULES.maxFriends;
 
 const PHOTO_PRICES = { "1K": 30, "2K": 36, "4K": 45 }; // цены фото по качеству, ₽
 const PRICE_PHOTO = PHOTO_PRICES["1K"];
@@ -17,7 +15,7 @@ const TOPUP = [100, 300, 500, 1000, 2000]; // кнопки пополнения,
 const TOPUP_MIN = 50, TOPUP_MAX = 15000;
 
 const MSG_NONE = "Бесплатная проба использована. Пополни баланс: напиши боту /buy. Или пригласи друга: /invite.";
-const MSG_CAP = "Бесплатные пробы на сегодня закончились у всех. Приходи завтра!";
+const MSG_CAP = "Дневной лимит бесплатных проб исчерпан. Твоя попытка сохранена, деньги не списаны. Приходи завтра!";
 
 export default {
   async fetch(request, env, ctx) {
@@ -90,8 +88,8 @@ async function seed(env,uid) {
 async function getUser(env, uid) {
   return ledger(env,"user",{uid:String(uid),seed:await seed(env,uid)});
 }
-async function takeSlot(env, uid, price, media, id) {
-  return ledger(env,"reserve",{uid:String(uid),price,media,id,admin:!!isAdmin(env,uid),seed:await seed(env,uid)});
+async function takeSlot(env, uid, price, media, id, requireFree = false) {
+  return ledger(env,"reserve",{uid:String(uid),price,media,id,requireFree,admin:!!isAdmin(env,uid),seed:await seed(env,uid)});
 }
 async function refund(env, uid, slot) {
   if (slot?.ok && slot.job) await ledger(env,"settle",{id:slot.job.id,uid:String(uid),status:"failed"});
@@ -101,6 +99,7 @@ function requestId(request) {
   return /^[a-zA-Z0-9-]{16,80}$/.test(value) ? value : crypto.randomUUID();
 }
 function slotMessage(slot) {
+  if (slot.reason === "free_empty") return "Бесплатная попытка уже использована. Обнови баланс и выбери условия заново. Деньги не списаны.";
   if (slot.reason === "rate") return "Лимит запросов достигнут. Попробуй позже.";
   if (slot.reason === "duplicate") return "Этот запрос уже принят. Проверь историю.";
   if (slot.reason === "config") return "Лимиты ещё не настроены. Попробуй позже.";
@@ -109,10 +108,9 @@ function slotMessage(slot) {
 
 async function applyReferral(env, uid, text) {
   if (!env.LEDGER) return;
-  const m=text.match(/^\/start\s+ref_(\d+)/);
+  const m=text.match(/^\/start(?:@AI_Bratishka_AI_bot)?\s+ref_(\d{1,20})$/i);
   if (!m) { await getUser(env,uid); return; }
-  const r=await ledger(env,"referral",{uid:String(uid),inviter:m[1],seed:await seed(env,uid),inviterSeed:await seed(env,m[1])});
-  if(r.ok) await tg(env,"sendMessage",{chat_id:Number(m[1]),text:"🎉 Твой друг запустил бота. Тебе +1 бесплатная генерация!"});
+  await ledger(env,"referral",{uid:String(uid),inviter:m[1],seed:await seed(env,uid),inviterSeed:await seed(env,m[1])});
 }
 
 /* ---------- Telegram bot ---------- */
@@ -168,22 +166,26 @@ async function handleUpdate(update, env, origin) {
   if (/^\/start\s+buy/.test(text) || text.startsWith("/buy")) return sendPacks(env, chatId);
 
   if (text.startsWith("/start")) {
+    if (m.chat.type !== "private" || !m.from || m.from.is_bot) return;
     await applyReferral(env, uid, text);
+    const {user} = await getUser(env,uid);
     return say(env, chatId,
       "Привет! Я AI Bratishka ✨\n\nФото, стили и AI-образы создаются в студии. Нажми кнопку ниже.\n\n" +
-      "У тебя есть бесплатная проба. Пригласи друга командой /invite и получи ещё одну.", origin);
+      "Бесплатных фото 1K: " + user.free + ". Пригласи друга командой /invite — получишь бонус после его первой успешной генерации.", origin);
   }
 
   if (text.startsWith("/invite")) {
+    if (m.chat.type !== "private" || !m.from || m.from.is_bot) return;
+    await getUser(env,uid);
     return say(env, chatId,
       "Твоя ссылка для друзей:\nhttps://t.me/" + BOT_USERNAME + "?start=ref_" + uid + "\n\n" +
-      "За каждого нового друга, который запустит бота, ты получишь +" + FREE_PER_FRIEND + " бесплатную генерацию (до " + REF_MAX + " друзей).", origin);
+      "За каждого нового друга, который впервые запустит бота по твоей ссылке и успешно создаст первую работу, ты получишь +" + FREE_PER_FRIEND + " бесплатную генерацию (до " + REF_MAX + " друзей).", origin);
   }
 
   if (text.startsWith("/balance")) {
     if (!env.LIMITS) return say(env, chatId, "Лимиты ещё не настроены.", origin);
     const { user } = await getUser(env, uid);
-    return say(env, chatId, "Баланс: " + user.bal + " ₽\nБесплатных фото: " + user.free + "\nПриглашено друзей: " + (user.refs || 0) + "\n\nФото " + PRICE_PHOTO + " ₽, видео " + PRICE_VIDEO + " ₽. Пополнить: /buy", origin);
+    return say(env, chatId, "Баланс: " + user.bal + " ₽\nБесплатных фото: " + user.free + "\nДрузей с начисленным бонусом: " + (user.refs || 0) + "\nОжидают первой работы: " + (user.pendingRefs || 0) + "\n\nФото " + PRICE_PHOTO + " ₽, видео " + PRICE_VIDEO + " ₽. Пополнить: /buy", origin);
   }
 
   return say(env, chatId, "Создавать фото удобнее в студии: выбери шаблон, загрузи фото и получи результат.", origin);
@@ -258,7 +260,9 @@ async function generateApi(request, env) {
 
       const qraw = String(data.get("quality") || "1K");
     const quality = Object.hasOwn(PHOTO_PRICES,qraw) ? qraw : "1K";
-    slot = await takeSlot(env, uid, PHOTO_PRICES[quality], "photo", requestId(request));
+    const requireFree = String(data.get("billing") || "") === "free";
+    if (requireFree && quality !== "1K") return Response.json({error:"Бесплатная попытка доступна только для фото 1K."},{status:400});
+    slot = await takeSlot(env, uid, PHOTO_PRICES[quality], "photo", requestId(request), requireFree);
     if (!slot.ok) {
       return Response.json({ error: slotMessage(slot) }, { status: slot.reason === "config" ? 503 : 429 });
     }
@@ -294,7 +298,13 @@ async function inspectJob(env,j) {
     const f=await cy(env,"/tasks/"+encodeURIComponent(j.remote)+"/artifacts/"+encodeURIComponent(art.index));
     if(!f.ok) return j;
     await f.body?.cancel();
-    return ledger(env,"settle",{id:j.id,status:"succeeded"});
+    const settled = await ledger(env,"settle",{id:j.id,status:"succeeded"});
+    if (settled?.awardedTo) {
+      // The ledger grants the bonus atomically; notification is best effort.
+      try { await tg(env,"sendMessage",{chat_id:settled.awardedTo,text:"🎉 Друг создал первую работу! Тебе +1 бесплатное фото 1K."}); }
+      catch(e) { console.warn("referral notification failed"); }
+    }
+    return settled;
   }
   return j;
 }
@@ -332,7 +342,7 @@ async function meApi(request, env) {
     if (isAdmin(env, uid)) return Response.json({ admin: true, free: 0, bal: 0, refs: 0, link, prices: { photo: PHOTO_PRICES, video: PRICE_VIDEO } });
   if (!env.LIMITS) return Response.json({ error: "config" }, { status: 503 });
   const { user } = await getUser(env, uid);
-    return Response.json({ free: user.free, bal: user.bal, refs: user.refs || 0, link, price_photo: PRICE_PHOTO, price_video: PRICE_VIDEO, prices: { photo: PHOTO_PRICES, video: PRICE_VIDEO } });
+    return Response.json({ free: user.free, bal: user.bal, refs: user.refs || 0, pending_refs: user.pendingRefs || 0, ref_max: REF_MAX, link, price_photo: PRICE_PHOTO, price_video: PRICE_VIDEO, prices: { photo: PHOTO_PRICES, video: PRICE_VIDEO } });
 }
 
 async function consentApi(request, env) {
