@@ -26,7 +26,21 @@
     grid.innerHTML=FX.filter(function(x){return category==="Все"||x[3]===category;}).map(function(x){
       return '<button class="mdl fx'+(x[0]===sel?" on":"")+'" aria-pressed="'+(x[0]===sel)+'" data-k="'+x[0]+'"><span class="fx-kind">'+x[3]+'</span><span><b>'+x[1]+'</b><small>'+x[2]+'</small></span></button>';
     }).join("");
-    grid.querySelectorAll("button").forEach(function(b){b.onclick=function(){sel=b.dataset.k;drawEffects();pg.querySelector("#selected-effect").textContent=FX.find(function(x){return x[0]===sel;})[1];};});
+    grid.querySelectorAll("button").forEach(function(b){b.onclick=function(){previewEffect(b.dataset.k,false);};});
+  }
+  // Optional fifth entry: real video example URL; sixth entry: optional poster.
+  function previewEffect(key,fromHome){
+    var effect=FX.find(function(x){return x[0]===key;});
+    if(!effect)return;
+    window.BrTemplateDetail.open({
+      title:effect[1],kind:"video",src:effect[4]||null,poster:effect[5]||null,
+      description:effect[2]+". Загрузи фото для создания ролика.",
+      onUse:function(){
+        sel=key;
+        if(fromHome){category="Все";navs[3].click();}
+        else{drawEffects();pg.querySelector("#selected-effect").textContent=effect[1];}
+      }
+    });
   }
   function drawFile(){
     var img=pg.querySelector("#video-source"),clear=pg.querySelector("#clear-vphoto");
@@ -68,7 +82,7 @@
   navs[3].addEventListener("click", render);
   navs.forEach(function(n,i){if(i!==3)n.addEventListener("click",function(){setFile(null);});});
   document.querySelectorAll("main .vid[data-effect]").forEach(function(b){
-    b.addEventListener("click",function(){sel=b.dataset.effect;category="Все";navs[3].click();});
+    b.addEventListener("click",function(){previewEffect(b.dataset.effect,true);});
   });
   var all=$("#allVideo");if(all)all.addEventListener("click",function(){navs[3].click();});
 })();

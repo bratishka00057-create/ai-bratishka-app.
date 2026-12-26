@@ -143,10 +143,17 @@
     var star=e.target.closest("[data-fav-i]");if(star){var k=M.templateKey(T[Number(star.dataset.favI)]);if(favorites.has(k))favorites.delete(k);else favorites.add(k);if(!remember())favoritesBar.querySelector("#template-note").textContent="Избранное не сохранится после закрытия";draw();return;}
     var b = e.target.closest(".tc"); if (!b) return;
     var t = T[Number(b.dataset.i)];
+    var cover=TEMPLATE_COVERS[[t.c,t.n,t.g||"u"].join("|")];
+    window.BrTemplateDetail.open({
+      title:t.n,kind:"photo",src:cover?"/template-covers/"+cover:null,
+      description:t.photo?"Загрузи свою фотографию, чтобы создать похожий кадр.":"Создай изображение по готовому описанию.",
+      onUse:function(){
     window.__tpl = { prompt: t.p, photo: t.photo, label: "Шаблон «" + t.n + "». Пожелания: " };
     document.getElementById("prompt").value = window.__tpl.label;
     var hit = document.querySelector('.hit[aria-label="Создать вау"]');
     if (hit) hit.click();
+      }
+    });
   });
 
    var f0 = window.fetch;
