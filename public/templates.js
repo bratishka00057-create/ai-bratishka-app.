@@ -99,6 +99,14 @@
     return M.templateList(T,{cat:cat,gender:gen,query:query,onlyFav:onlyFav,favorites:favorites});
   }
 
+  var TEMPLATE_COVERS = {
+    'Тренды|Зимняя Москва|u': 'winter-moscow.jpg',
+    'Тренды|Багажник мандаринов|u': 'mandarin-trunk.jpg',
+    'Тренды|Закат у мерса|u': 'mercedes-sunset.jpg',
+    'Тренды|Гелик с ёлкой|u': 'g-wagon-christmas.jpg',
+    'Мода и журнальные обложки|Красная дорожка|f': 'red-carpet.jpg'
+  };
+
   function draw() {
     var l = list(), shown = l.slice(0, limit);
     document.getElementById("tcnt").textContent = l.length+" из "+T.length;
@@ -108,7 +116,9 @@
       grid.innerHTML = shown.map(function (t) {
         var i = T.indexOf(t), h = 34 + (i * 11) % 24;
         var fav=favorites.has(M.templateKey(t));
-        return '<article class="template-tile"><button class="tc" data-i="'+i+'" style="background:linear-gradient(155deg,hsl('+h+',38%,24%),#0b0906 85%)"><span class="template-category">'+esc(t.c)+'</span><span class="template-title"><b>'+esc(t.n)+'</b><small>'+(t.photo?"Из фото":"По тексту")+'</small></span></button><button type="button" class="template-star" data-fav-i="'+i+'" aria-pressed="'+fav+'" aria-label="'+(fav?"Убрать из избранного: ":"В избранное: ")+esc(t.n)+'">'+(fav?"★":"☆")+'</button></article>';
+        var cover=TEMPLATE_COVERS[[t.c,t.n,t.g||"u"].join("|")];
+        var coverHtml=cover?'<img class="template-cover" src="/template-covers/'+cover+'" alt="" loading="lazy" decoding="async">':'';
+        return '<article class="template-tile"><button class="tc'+(cover?" has-template-cover":"")+'" data-i="'+i+'" style="background:linear-gradient(155deg,hsl('+h+',38%,24%),#0b0906 85%)">'+coverHtml+'<span class="template-category">'+esc(t.c)+'</span><span class="template-title"><b>'+esc(t.n)+'</b><small>'+(t.photo?"Из фото":"По тексту")+'</small></span></button><button type="button" class="template-star" data-fav-i="'+i+'" aria-pressed="'+fav+'" aria-label="'+(fav?"Убрать из избранного: ":"В избранное: ")+esc(t.n)+'">'+(fav?"★":"☆")+'</button></article>';
       }).join("");
     }
     more.innerHTML = l.length > limit ? '<button class="tmore" id="tmb">Показать ещё (' + (l.length - limit) + ")</button>" : "";
@@ -123,6 +133,12 @@
   });
   more.addEventListener("click", function (e) { if (e.target.id === "tmb") { limit += 12; draw(); } });
 
+  grid.addEventListener("error", function(e) {
+    if(e.target.classList.contains("template-cover")){
+      e.target.parentNode.classList.remove("has-template-cover");
+      e.target.remove();
+    }
+  }, true);
   grid.addEventListener("click", function (e) {
     var star=e.target.closest("[data-fav-i]");if(star){var k=M.templateKey(T[Number(star.dataset.favI)]);if(favorites.has(k))favorites.delete(k);else favorites.add(k);if(!remember())favoritesBar.querySelector("#template-note").textContent="Избранное не сохранится после закрытия";draw();return;}
     var b = e.target.closest(".tc"); if (!b) return;
