@@ -79,7 +79,7 @@
           return json({ error: "Для этого шаблона нужны два фото: первое с лицом крупно, второе в полный рост. Добавь второе фото ниже." }, 400);
         }
         o.body.set("prompt", rewrite(pp));
-        if (rt) o.body.set("ratio", rt);
+        if (rt && !o.body.get("ratio")) o.body.set("ratio", rt);
         var f2 = ph2 && ph2.files && ph2.files[0];
         if (f2 && o.body.get("input_image_0")) o.body.set("input_image_1", await shrink(f2), "photo2.jpg");
       }

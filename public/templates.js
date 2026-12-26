@@ -119,7 +119,8 @@
     'Тренды|За мной на каток|f': 'follow-me-ice-rink.jpg',
     'Тренды|Морозный шик|f': 'frosty-chic.jpg',
     'Тренды|Бургунди на снегу|f': 'burgundy-in-the-snow.jpg',
-    'Тренды|Альпийская ночь|f': 'alpine-night.jpg'
+    'Тренды|Альпийская ночь|f': 'alpine-night.jpg',
+    'Тренды|Зимняя нежность|f': 'winter-tenderness.jpg'
   };
 
   function draw() {
