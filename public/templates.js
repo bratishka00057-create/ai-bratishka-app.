@@ -113,7 +113,8 @@
     'Мода и журнальные обложки|Конный клуб|f': 'equestrian-club.jpg',
     'Мода и журнальные обложки|Шопинг в городе|f': 'city-shopping.jpg',
     'Мода и журнальные обложки|Спа-день|f': 'spa-day.jpg',
-    'Кино и постеры|Фея|f': 'forest-fairy.jpg'
+    'Кино и постеры|Фея|f': 'forest-fairy.jpg',
+    'Тренды|Вечером на гелике|m': 'evening-g-class.jpg'
   };
 
   function draw() {
