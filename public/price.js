@@ -13,6 +13,7 @@
   document.head.appendChild(st);
 
   function topup() {
+    if(window.__previewSafe)return;
     var u = "https://t.me/AI_Bratishka_AI_bot?start=buy";
     if (tg && tg.openTelegramLink) tg.openTelegramLink(u); else window.open(u);
   }
@@ -70,9 +71,9 @@
     var b = $("#vgo");
     if (!b) return;
     var price = vp(), adm = me && me.admin;
-    b.textContent = "🎥 СОЗДАТЬ ВИДЕО" + (adm ? "" : " · " + price + " ₽");
+    b.textContent = "СОЗДАТЬ ВИДЕО" + (adm ? "" : " · " + price + " ₽");
     var ex = $("#vshort");
-    var n = adm ? 0 : need(price);
+    var n = adm || window.__previewSafe ? 0 : need(price);
     if (ex && n <= 0) ex.remove();
     if (ex && n > 0) { var label=ex.querySelector("span"); var value="Не хватает "+n+" ₽"; if(label.textContent!==value) label.textContent=value; }
     if (n > 0 && !ex) {

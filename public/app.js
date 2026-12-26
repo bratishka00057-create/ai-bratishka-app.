@@ -16,10 +16,12 @@
     ".card{border:1px solid rgba(240,189,74,.4);border-radius:20px;padding:16px;background:#0d0b08;margin-bottom:12px}.card b{font-size:20px;display:block;margin-bottom:6px}.lnk{word-break:break-all;color:#f0bd4a;font-size:13px;margin:8px 0}";
   document.head.appendChild(st);
 
-  var route = 0;
+  var route = 0, M=window.BrMedia, objectUrls=[];
+  function objectURL(blob){var u=URL.createObjectURL(blob);objectUrls.push(u);return u;}
+  function clearURLs(){objectUrls.forEach(function(u){URL.revokeObjectURL(u);});objectUrls=[];}
   var pg = document.createElement("div"); pg.className = "pg"; pg.hidden = true; document.body.appendChild(pg);
   function show(title, html) { pg.dataset.screen=title; pg.innerHTML = '<h1 class="pgh">' + title + "</h1>" + html; pg.hidden = false; pg.scrollTop = 0; }
-  function closePg() { pg.hidden = true; }
+  function closePg() { pg.hidden = true;clearURLs(); }
   function createPhoto(){document.querySelector("nav button").click(); var hit=document.querySelector('.hit[aria-label="Создать вау"]');if(hit)hit.click();}
   function empty(icon,title,detail,action){return '<div class="premium-empty"><div class="empty-icon" aria-hidden="true">'+icon+'</div><h2>'+title+'</h2><p>'+detail+'</p>'+(action?'<button class="pb main" id="new-work">Создать фото</button>':"")+'</div>';}
 
@@ -46,14 +48,28 @@
       });
     });
   }
-  function put(it) {
-    return idb().then(function (d) {
-      if (!d) return;
-      d.transaction("w", "readwrite").objectStore("w").put(it);
-      return all().then(function (l) { l.slice(20).forEach(function (x) { d.transaction("w", "readwrite").objectStore("w").delete(x.id); }); });
+  function transaction(d,work) {
+    return new Promise(function(resolve,reject){
+      var tx=d.transaction("w","readwrite");tx.oncomplete=function(){resolve();};tx.onabort=tx.onerror=function(){reject(tx.error||Error("Не удалось сохранить работу"));};
+      try{work(tx.objectStore("w"));}catch(e){try{tx.abort();}catch(_){}reject(e);}
     });
   }
-  function del(id) { return idb().then(function (d) { if (d) d.transaction("w", "readwrite").objectStore("w").delete(id); }); }
+  function put(it) {
+    return idb().then(function(d){
+      if(!d)throw Error("Хранилище недоступно");
+      return transaction(d,function(store){
+        var r=store.getAll();r.onsuccess=function(){
+          var list=r.result.filter(function(x){return x.id!==it.id&&(!it.jobId||x.jobId!==it.jobId);});
+          // Retain original local gallery policy: latest twenty results, favorites included.
+          r.result.filter(function(x){return it.jobId&&x.jobId===it.jobId&&x.id!==it.id;}).forEach(function(x){store.delete(x.id);});
+          store.put(it);
+          list.concat([it]).sort(function(a,b){return b.id-a.id;}).slice(20).forEach(function(x){store.delete(x.id);});
+        };
+      });
+    });
+  }
+  function update(it){return idb().then(function(d){if(!d)throw Error("Хранилище недоступно");return transaction(d,function(store){store.put(it);});});}
+  function del(id){return idb().then(function(d){if(!d)throw Error("Хранилище недоступно");return transaction(d,function(store){store.delete(id);});});}
 
   /* --- баланс --- */
   function me() { return fetch("/api/me", { headers: H }).then(function (r) { return r.json(); }).catch(function () { return {}; }); }
@@ -80,7 +96,7 @@
           if (!a.image) return;
           var b = atob(a.image), u8 = new Uint8Array(b.length);
           for (var i = 0; i < b.length; i++) u8[i] = b.charCodeAt(i);
-          put({ id: Date.now(), prompt: pr, tpl: tpl, blob: new Blob([u8], { type: "image/png" }) });
+          put({ id: Date.now(), prompt: pr, tpl: tpl, media:"photo", blob: new Blob([u8], { type: "image/png" }) }).catch(function(){});
           if (a.left != null) left.textContent = "Осталось: " + a.left;
         }).catch(function () {});
       }
@@ -90,43 +106,52 @@
 
   /* --- экраны --- */
   function dl(blob) {
-    if (window.__saveToChat) return window.__saveToChat(blob);
-    var l = document.createElement("a"); l.href = URL.createObjectURL(blob); l.download = "AI-Bratishka.png";
-    document.body.appendChild(l); l.click(); l.remove();
+    var l=document.createElement("a"),url=URL.createObjectURL(blob);l.href=url;l.download=M.fileName(blob.type);
+    document.body.appendChild(l);l.click();l.remove();setTimeout(function(){URL.revokeObjectURL(url);},30000);
   }
   function shareBlob(blob) {
-    var f = new File([blob], "AI-Bratishka.png", { type: "image/png" });
-    if (navigator.canShare && navigator.canShare({ files: [f] })) return navigator.share({ files: [f] }).catch(function () {});
+    var f=new File([blob],M.fileName(blob.type),{type:blob.type});
+    if(navigator.canShare&&navigator.canShare({files:[f]}))return navigator.share({files:[f]}).catch(function(e){if(e.name!=="AbortError")dl(blob);});
     dl(blob);
   }
-  function viewer(it, back) {
-    back = back || gallery;
-    var url = URL.createObjectURL(it.blob);
-    show("Работа", '<img class="big" src="' + url + '" alt=""><div class="row2"><button class="pb main" id="vd">Сохранить</button><button class="pb" id="vs">Поделиться</button><button class="pb" id="vx">Удалить</button><button class="pb" id="vb">Назад</button></div>');
-    $("#vd").onclick = function () { dl(it.blob); };
-    $("#vs").onclick = function () { shareBlob(it.blob); };
-    $("#vx").onclick = function () { if(confirm("Удалить эту работу с устройства?"))del(it.id).then(back); };
-    $("#vb").onclick = back;
+  var galleryMedia="all",galleryFav=false,gallerySort="new";
+  function viewer(it,back) {
+    back=back||gallery;clearURLs();
+    var video=M.kind(it)==="video",url=objectURL(it.blob);
+    show("Работа",'<button class="back-link" id="vb">‹ Назад</button><div class="work-media">'+(video?'<video class="big" controls playsinline preload="metadata" src="'+url+'"></video>':'<img class="big" src="'+url+'" alt="Сохранённая работа">')+'</div><p class="work-date">'+new Date(it.id).toLocaleString("ru-RU")+' · '+(video?"Видео":"Фото")+'</p>'+(it.prompt?'<details class="work-prompt"><summary>Описание генерации</summary><p>'+esc(it.prompt)+'</p></details>':'')+'<div class="work-actions"><button class="pb main" id="vd">Скачать</button><button class="pb" id="vs">Поделиться</button><button class="pb" id="vf" aria-pressed="'+!!it.favorite+'">'+(it.favorite?"★ В избранном":"☆ В избранное")+'</button><button class="pb danger" id="vx">Удалить</button>'+(!video&&tg&&tg.initData&&!window.__previewSafe&&window.__saveToChat?'<button class="pb" id="send-work">В чат с ботом</button>':"")+'</div><p class="pgd" role="status" id="work-note"></p>');
+    var note=pg.querySelector("#work-note"),fav=pg.querySelector("#vf");
+    pg.querySelector("#vd").onclick=function(){dl(it.blob);};var chat=pg.querySelector("#send-work");if(chat)chat.onclick=function(){window.__saveToChat(it.blob);};
+    pg.querySelector("#vs").onclick=function(){shareBlob(it.blob);};
+    fav.onclick=async function(){fav.disabled=true;var next=Object.assign({},it,{favorite:!it.favorite});try{await update(next);it.favorite=next.favorite;fav.textContent=it.favorite?"★ В избранном":"☆ В избранное";fav.setAttribute("aria-pressed",String(it.favorite));}catch(e){note.textContent="Не удалось изменить избранное.";}finally{fav.disabled=false;}};
+    pg.querySelector("#vx").onclick=async function(){if(!confirm("Удалить эту работу с устройства?"))return;try{await del(it.id);if(note.isConnected)back();}catch(e){note.textContent="Не удалось удалить работу.";}};
+    pg.querySelector("#vb").onclick=back;
   }
-  function gallery() {
-    var current=route;
-    all().then(function (l) {
-      if(current!==route)return;
-      var intro='<div class="page-intro"><p>Твои сохранённые фотографии</p><span class="count">'+l.length+' / 20</span></div>';
-      if (!l.length) {show("Галерея", intro+empty("▧","Твоя галерея пока пуста","Создай первую работу — она сохранится на этом устройстве.",true));pg.querySelector("#new-work").onclick=createPhoto;return;}
-      show("Галерея", intro+'<div class="gg">'+
-        l.map(function (it, i) { return '<button class="gi" aria-label="Открыть работу '+(i+1)+'" data-i="' + i + '"><img src="' + URL.createObjectURL(it.blob) + '" alt=""></button>'; }).join("") + "</div>");
-      pg.querySelectorAll(".gi").forEach(function (b) { b.onclick = function () { viewer(l[Number(b.dataset.i)]); }; });
+  function filters(choices,selected,attr){
+    return choices.map(function(x){return '<button class="filter-chip" data-'+attr+'="'+x[0]+'" aria-pressed="'+(x[0]===selected)+'">'+x[1]+'</button>';}).join("");
+  }
+  function gallery(){
+    var current=route;all().then(function(l){
+      if(current!==route)return;clearURLs();
+      var list=M.select(l,galleryMedia,galleryFav,gallerySort);
+      var controls='<div class="page-intro"><p>На этом устройстве</p><span class="count">'+l.length+' / 20</span></div><div class="filter-strip" aria-label="Тип работы">'+filters([["all","Все"],["photo","Фото"],["video","Видео"]],galleryMedia,"gm")+'</div><div class="library-tools"><button class="filter-chip" id="gfav" aria-pressed="'+galleryFav+'">☆ Избранное</button><label class="sort-label">Сортировка <select id="gsort" aria-label="Сортировка"><option value="new"'+(gallerySort==="new"?" selected":"")+'>Новые</option><option value="old"'+(gallerySort==="old"?" selected":"")+'>Старые</option></select></label></div>';
+      var body=list.length?'<div class="gg">'+list.map(function(it,i){var url=objectURL(it.blob),video=M.kind(it)==="video";return '<button class="gi media-tile" aria-label="Открыть '+(video?"видео":"фото")+' '+(i+1)+'" data-i="'+i+'">'+(video?'<video src="'+url+'" preload="metadata" muted playsinline></video>':'<img src="'+url+'" alt="">')+'<span class="tile-meta">'+(video?"▶ Видео":"Фото")+(it.favorite?" · ★":"")+'</span></button>';}).join("")+'</div>':empty("▧",galleryFav?"Нет избранных работ":galleryMedia==="video"?"Нет сохранённых видео":l.length?"Нет работ в этой категории":"Твоя галерея пока пуста",galleryMedia==="video"?"Готовые видео можно сохранить из Истории.":galleryFav?"Добавляй работы в избранное при просмотре.":"Создай первую работу — она сохранится на этом устройстве.",!galleryFav&&galleryMedia!=="video");
+      show("Галерея",controls+body+'<p class="storage-note">Хранятся последние 20 работ, включая избранные. Скачай важные файлы — очистка данных браузера удалит локальную галерею.</p>');
+      pg.querySelectorAll("[data-gm]").forEach(function(b){b.onclick=function(){galleryMedia=b.dataset.gm;gallery();};});
+      pg.querySelector("#gfav").onclick=function(){galleryFav=!galleryFav;gallery();};
+      pg.querySelector("#gsort").onchange=function(){gallerySort=this.value;gallery();};
+      var newWork=pg.querySelector("#new-work");if(newWork)newWork.onclick=createPhoto;
+      pg.querySelectorAll(".gi").forEach(function(b){b.onclick=function(){viewer(list[Number(b.dataset.i)]);};});
     });
   }
+  var historyMedia="all",historyStatus="all";
   async function serverHistory() {
     var target=pg.querySelector("#server-jobs"); if(!target)return;
     try {
       var r=await fetch("/api/history",{headers:H});
       if(!r.ok){target.textContent=r.status===401?"Серверная история доступна при входе через Telegram.":"Серверная история сейчас недоступна. Попробуй обновить.";return;}
       var a=await r.json();if(!target.isConnected)return;
-      var jobs=a.jobs||[]; target.textContent="";
-      if(!jobs.length){target.textContent="Серверных задач пока нет.";return;}
+      var jobs=M.jobs(a.jobs||[],historyMedia,historyStatus); target.textContent="";
+      if(!jobs.length){target.textContent="Нет задач по выбранным фильтрам.";return;}
       jobs.forEach(function(j){
         var card=document.createElement("div");card.className="card job-card";card.dataset.status=j.status;
         var title=document.createElement("b");title.textContent=(j.media==="video"?"Видео":"Фото")+" · "+({starting:"Принято",running:"В работе",succeeded:"Готово",failed:"Не удалось"}[j.status]||j.status);
@@ -137,9 +162,15 @@
           btn.onclick=async function(){btn.disabled=true;try{
             var f=await fetch("/api/task?id="+encodeURIComponent(j.id),{headers:H});
             if(!f.ok||(f.headers.get("Content-Type")||"").includes("json"))throw Error("Файл пока недоступен");
-            var blob=await f.blob(),url=URL.createObjectURL(blob),el=document.createElement(j.media==="video"?"video":"img");el.className="big";el.src=url;
-            if(j.media==="video")el.controls=true;card.appendChild(el);
-            var down=document.createElement("a");down.href=url;down.download=j.media==="video"?"AI-Bratishka.mp4":"AI-Bratishka.jpg";down.textContent="Скачать файл";card.appendChild(down);btn.remove();
+            var blob=await f.blob();if(!M.validType(blob.type,j.media))throw Error("Формат файла не поддерживается");
+            if(!card.isConnected)return;
+            var url=objectURL(blob),el=document.createElement(j.media==="video"?"video":"img");el.className="big";el.src=url;
+            if(j.media==="video"){el.controls=true;el.playsInline=true;}card.appendChild(el);
+            var actions=document.createElement("div");actions.className="row2";
+            var down=document.createElement("button");down.className="pb main";down.textContent="Скачать";down.onclick=function(){dl(blob);};actions.appendChild(down);
+            var save=document.createElement("button");save.className="pb";save.textContent="В галерею";save.onclick=async function(){
+              save.disabled=true;try{if(blob.size>30*1024*1024)throw Error("Файл больше 30 МБ — скачай его напрямую");var existing=(await all()).find(function(x){return x.jobId===j.id;});if(!existing)await put({id:Date.now(),jobId:j.id,media:j.media,blob:blob});save.textContent="В галерее ✓";}catch(e){save.textContent=e.message;save.disabled=false;}
+            };actions.appendChild(save);card.appendChild(actions);btn.remove();
           }catch(e){btn.textContent=e.message;btn.disabled=false;}};
           card.appendChild(btn);
         }
@@ -151,15 +182,20 @@
     var current=route;
     all().then(function (l) {
       if(current!==route)return;
-      var head='<div class="page-intro"><p>Статус и результаты генераций</p><button class="pb" id="refresh-jobs">Обновить</button></div><h2 class="section-title">Задачи</h2><div id="server-jobs" class="history-status">Загружаю задачи…</div><h2 class="section-title">На этом устройстве</h2>';
-      if (!l.length) {show("История", head+empty("◷","Здесь пока нет работ","После генерации фотографии появятся в истории.",false));pg.querySelector("#refresh-jobs").onclick=history;serverHistory();return;}
+      clearURLs();
+      var head='<div class="page-intro"><p>Статус и результаты генераций</p><button class="pb" id="refresh-jobs">Обновить</button></div><div class="filter-strip" aria-label="Тип задачи">'+filters([["all","Все"],["photo","Фото"],["video","Видео"]],historyMedia,"hm")+'</div><div class="filter-strip" aria-label="Статус задачи">'+filters([["all","Любой статус"],["active","В работе"],["succeeded","Готово"],["failed","Ошибка"]],historyStatus,"hs")+'</div><h2 class="section-title">Задачи</h2><div id="server-jobs" class="history-status">Загружаю задачи…</div><h2 class="section-title">На этом устройстве</h2>';
+      l=M.select(l,historyMedia,false,"new");if(historyStatus!=="all"&&historyStatus!=="succeeded")l=[];
+      function wire(){pg.querySelector("#refresh-jobs").onclick=history;pg.querySelectorAll("[data-hm]").forEach(function(b){b.onclick=function(){historyMedia=b.dataset.hm;history();};});pg.querySelectorAll("[data-hs]").forEach(function(b){b.onclick=function(){historyStatus=b.dataset.hs;history();};});serverHistory();}
+      if(!l.length){show("История",head+empty("◷","Здесь пока нет работ","Работы появятся после генерации или сохранения из истории.",false));wire();return;}
+
       show("История", head + l.map(function (it, i) {
         var d = new Date(it.id).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-        return '<div class="hr"><img src="' + URL.createObjectURL(it.blob) + '" alt=""><div><small>' + d + "</small><p>" + esc(it.prompt || "Без описания") + '</p></div><button class="pb" data-i="' + i + '">Повторить</button></div>';
+        var video=M.kind(it)==="video",url=objectURL(it.blob);
+        return '<div class="hr"><button class="history-thumb" aria-label="Открыть работу '+(i+1)+'">'+(video?'<video src="'+url+'" muted playsinline preload="metadata"></video>':'<img src="'+url+'" alt="">')+'</button><div><small>'+d+' · '+(video?"Видео":"Фото")+'</small><p>'+esc(it.prompt||"Сохранённая работа")+'</p></div><button class="pb" data-i="'+i+'">'+(video||!it.prompt?"Открыть":"Повторить")+'</button></div>';
       }).join(""));
-      pg.querySelector("#refresh-jobs").onclick=history;serverHistory();
+      wire();
       pg.querySelectorAll(".hr").forEach(function (row, i) {
-        row.querySelectorAll("img, div").forEach(function (el) {
+        row.querySelectorAll(".history-thumb, div").forEach(function (el) {
           el.style.cursor = "pointer";
           el.onclick = function () { viewer(l[i], history); };
         });
@@ -167,6 +203,7 @@
       pg.querySelectorAll(".hr .pb").forEach(function (b) {
         b.onclick = function () {
           var it = l[Number(b.dataset.i)];
+          if(M.kind(it)==="video"||!it.prompt){viewer(it,history);return;}
           closePg();
           window.__tpl = it.tpl || null;
           $("#prompt").value = it.prompt;
@@ -204,6 +241,6 @@
   }
 
   var navs = document.querySelectorAll("nav button");
-  navs.forEach(function(n){n.addEventListener("click",function(){route++;},true);});
+  navs.forEach(function(n){n.addEventListener("click",function(){route++;clearURLs();},true);});
   [closePg, gallery, history, video, profile].forEach(function (fn, i) { if (navs[i]) navs[i].addEventListener("click", fn); });
 })();

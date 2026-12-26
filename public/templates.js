@@ -67,7 +67,10 @@
     '<input class="tsearch" id="tq" type="search" placeholder="Найти шаблон" aria-label="Поиск шаблонов">' +
     '<div class="tchips" id="tch"></div><div class="tgrid" id="tg"></div><div id="tm"></div>';
 
-  var cat = "Все", query = "", limit = 12, gen = "Все";
+  var cat="Все",query="",limit=12,gen="Все",onlyFav=false,M=window.BrMedia;
+  var favorites=new Set();try{var old=JSON.parse(localStorage.getItem("bratishka-template-favorites-v1")||"[]");if(Array.isArray(old))favorites=new Set(old.filter(function(x){return typeof x==="string";}));}catch(e){}
+  function esc(value){return String(value).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+  function remember(){try{localStorage.setItem("bratishka-template-favorites-v1",JSON.stringify(Array.from(favorites)));return true;}catch(e){return false;}}
   var ch = document.getElementById("tch"), grid = document.getElementById("tg"), more = document.getElementById("tm");
     var gr = document.createElement("div");
   gr.className = "tchips";
@@ -83,7 +86,8 @@
   });
   ch.parentNode.insertBefore(gr, ch);
   gchips();
-
+  var favoritesBar=document.createElement("div");favoritesBar.className="template-tools";favoritesBar.innerHTML='<button id="template-fav-filter" class="tchip" aria-pressed="false">☆ Избранное</button><span id="template-note" role="status"></span>';ch.parentNode.insertBefore(favoritesBar,gr);
+  favoritesBar.querySelector("button").onclick=function(){onlyFav=!onlyFav;this.setAttribute("aria-pressed",String(onlyFav));this.classList.toggle("on",onlyFav);limit=12;draw();};
   function chips() {
     var all = [["Все", "✨"]].concat(CATS);
     ch.innerHTML = all.map(function (c) {
@@ -92,20 +96,19 @@
   }
 
   function list() {
-    return T.filter(function (t) {
-      return (cat === "Все" || t.c === cat) && (gen === "Все" || (t.g || "u") === gen) && (!query || t.n.toLowerCase().indexOf(query) >= 0);
-    });
+    return M.templateList(T,{cat:cat,gender:gen,query:query,onlyFav:onlyFav,favorites:favorites});
   }
 
   function draw() {
     var l = list(), shown = l.slice(0, limit);
-    document.getElementById("tcnt").textContent = T.length + " шаблонов";
+    document.getElementById("tcnt").textContent = l.length+" из "+T.length;
     if (!l.length) {
-      grid.innerHTML = '<div class="tempty">' + (query ? "Ничего не найдено" : "Шаблоны этой категории скоро появятся ✨") + "</div>";
+      grid.innerHTML = '<div class="tempty">' + (onlyFav?"Нет избранных по выбранным фильтрам":query?"Ничего не найдено":"Нет шаблонов в этой категории") + "</div>";
     } else {
       grid.innerHTML = shown.map(function (t) {
         var i = T.indexOf(t), h = 34 + (i * 11) % 24;
-        return '<button class="tc" data-i="' + i + '" style="background:linear-gradient(155deg,hsl(' + h + ',68%,27%),#0b0906 85%)"><span class="em">' + t.e + "</span><span><b>" + t.n + "</b><small>" + t.c + "</small></span></button>";
+        var fav=favorites.has(M.templateKey(t));
+        return '<article class="template-tile"><button class="tc" data-i="'+i+'" style="background:linear-gradient(155deg,hsl('+h+',38%,24%),#0b0906 85%)"><span class="template-category">'+esc(t.c)+'</span><span class="template-title"><b>'+esc(t.n)+'</b><small>'+(t.photo?"Из фото":"По тексту")+'</small></span></button><button type="button" class="template-star" data-fav-i="'+i+'" aria-pressed="'+fav+'" aria-label="'+(fav?"Убрать из избранного: ":"В избранное: ")+esc(t.n)+'">'+(fav?"★":"☆")+'</button></article>';
       }).join("");
     }
     more.innerHTML = l.length > limit ? '<button class="tmore" id="tmb">Показать ещё (' + (l.length - limit) + ")</button>" : "";
@@ -121,6 +124,7 @@
   more.addEventListener("click", function (e) { if (e.target.id === "tmb") { limit += 12; draw(); } });
 
   grid.addEventListener("click", function (e) {
+    var star=e.target.closest("[data-fav-i]");if(star){var k=M.templateKey(T[Number(star.dataset.favI)]);if(favorites.has(k))favorites.delete(k);else favorites.add(k);if(!remember())favoritesBar.querySelector("#template-note").textContent="Избранное не сохранится после закрытия";draw();return;}
     var b = e.target.closest(".tc"); if (!b) return;
     var t = T[Number(b.dataset.i)];
     window.__tpl = { prompt: t.p, photo: t.photo, label: "Шаблон «" + t.n + "». Пожелания: " };
