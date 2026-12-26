@@ -1,3 +1,5 @@
+import { GenerationLedger } from "./ledger.js";
+export { GenerationLedger };
 const BOT_USERNAME = "AI_Bratishka_AI_bot";
 const CYHUB = "https://api.cyhub.ai/v1";
 const MAX_IMAGE = 5 * 1024 * 1024;
@@ -27,6 +29,7 @@ export default {
     }
     if (request.method === "POST" && path === "/api/generate") return generateApi(request, env);
     if (request.method === "GET" && path === "/api/task") return taskApi(request, env);
+    if (request.method === "GET" && path === "/api/history") return historyApi(request, env);
     if (request.method === "POST" && path === "/api/video") return videoApi(request, env);
     if (request.method === "POST" && path === "/api/support") return supportApi(request, env);
     if (request.method === "POST" && path === "/api/sendfile") return sendFileApi(request, env);
@@ -35,6 +38,7 @@ export default {
     if (request.method === "POST" && path === "/api/consent") return consentApi(request, env);
 
     if (path === "/setup") {
+      if (env.PREVIEW_MODE === "1") return new Response("Preview setup disabled", {status:403});
       if (!env.WEBHOOK_SECRET || url.searchParams.get("key") !== env.WEBHOOK_SECRET) {
         return new Response("Forbidden", { status: 403 });
       }
@@ -50,6 +54,7 @@ export default {
     }
 
     if (path === "/webhook" && request.method === "POST") {
+      if (env.PREVIEW_MODE === "1") return new Response("Preview webhook disabled", {status:403});
       if (!env.WEBHOOK_SECRET || request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) {
         return new Response("Forbidden", { status: 403 });
       }
@@ -71,73 +76,43 @@ export default {
 const isAdmin = (env, uid) => env.ADMIN_ID && String(uid) === String(env.ADMIN_ID);
 const today = () => new Date().toISOString().slice(0, 10);
 
+async function ledger(env, cmd, args = {}) {
+  if (!env.LEDGER) throw new Error("ledger not configured");
+  const stub = env.LEDGER.get(env.LEDGER.idFromName("global-v1"));
+  const r = await stub.fetch("https://ledger.internal/command", {method:"POST",body:JSON.stringify({cmd,...args})});
+  if (!r.ok) throw new Error("ledger unavailable");
+  return r.json();
+}
+async function seed(env,uid) {
+  const raw=env.LIMITS && await env.LIMITS.get("usr:"+uid);
+  return raw ? JSON.parse(raw) : null;
+}
 async function getUser(env, uid) {
-  const raw = await env.LIMITS.get("usr:" + uid);
-  if (raw) {
-    const user = JSON.parse(raw);
-    if (user.bal == null) { user.bal = (user.paid || 0) * PRICE_PHOTO; user.paid = 0; }
-    return { user, isNew: false };
-  }
-  const user = { free: FREE_START, bal: 0, refs: 0 };
-  await env.LIMITS.put("usr:" + uid, JSON.stringify(user));
-  return { user, isNew: true };
+  return ledger(env,"user",{uid:String(uid),seed:await seed(env,uid)});
 }
-const saveUser = (env, uid, user) => env.LIMITS.put("usr:" + uid, JSON.stringify(user));
-const capUsed = async (env) => Number((await env.LIMITS.get("g:" + today())) || 0);
-const setCap = (env, n) => env.LIMITS.put("g:" + today(), String(Math.max(0, n)), { expirationTtl: 172800 });
-
-async function takeSlot(env, uid, price) {
-  price = price || PRICE_PHOTO;
-  if (isAdmin(env, uid)) return { ok: true, kind: "admin", left: "безлимит", cost: 0 };
-  if (!env.LIMITS) return { ok: false, reason: "config" };
-  const { user } = await getUser(env, uid);
-  if (user.free > 0 && price === PRICE_PHOTO) {
-    const used = await capUsed(env);
-    if (used < FREE_DAILY_CAP) {
-      user.free--;
-      await saveUser(env, uid, user);
-      await setCap(env, used + 1);
-      return { ok: true, kind: "free", left: "баланс " + user.bal + " ₽", cost: 0 };
-    }
-    if (user.bal < price) return { ok: false, reason: "cap" };
-  }
-  if (user.bal >= price) {
-    user.bal -= price;
-    await saveUser(env, uid, user);
-    return { ok: true, kind: "paid", left: "баланс " + user.bal + " ₽", cost: price };
-  }
-  return { ok: false, reason: "none" };
+async function takeSlot(env, uid, price, media, id) {
+  return ledger(env,"reserve",{uid:String(uid),price,media,id,admin:!!isAdmin(env,uid),seed:await seed(env,uid)});
 }
-
 async function refund(env, uid, slot) {
-  if (!slot || !slot.ok || slot.kind === "admin") return;
-  const { user } = await getUser(env, uid);
-  if (slot.kind === "paid") user.bal += (slot.cost || 0);
-  else {
-    user.free++;
-    await setCap(env, (await capUsed(env)) - 1);
-  }
-  await saveUser(env, uid, user);
+  if (slot?.ok && slot.job) await ledger(env,"settle",{id:slot.job.id,uid:String(uid),status:"failed"});
 }
-
+function requestId(request) {
+  const value=request.headers.get("X-Generation-Id")||"";
+  return /^[a-zA-Z0-9-]{16,80}$/.test(value) ? value : crypto.randomUUID();
+}
 function slotMessage(slot) {
+  if (slot.reason === "rate") return "Лимит запросов достигнут. Попробуй позже.";
+  if (slot.reason === "duplicate") return "Этот запрос уже принят. Проверь историю.";
   if (slot.reason === "config") return "Лимиты ещё не настроены. Попробуй позже.";
   return slot.reason === "cap" ? MSG_CAP : MSG_NONE;
 }
 
 async function applyReferral(env, uid, text) {
-  if (!env.LIMITS) return;
-  const { isNew } = await getUser(env, uid);
-  const m = text.match(/^\/start\s+ref_(\d+)/);
-  if (!isNew || !m || m[1] === String(uid)) return;
-  const raw = await env.LIMITS.get("usr:" + m[1]);
-  if (!raw) return;
-  const inviter = JSON.parse(raw);
-  if ((inviter.refs || 0) >= REF_MAX) return;
-  inviter.refs = (inviter.refs || 0) + 1;
-  inviter.free += FREE_PER_FRIEND;
-  await saveUser(env, m[1], inviter);
-  await tg(env, "sendMessage", { chat_id: Number(m[1]), text: "🎉 Твой друг запустил бота. Тебе +" + FREE_PER_FRIEND + " бесплатная генерация!" });
+  if (!env.LEDGER) return;
+  const m=text.match(/^\/start\s+ref_(\d+)/);
+  if (!m) { await getUser(env,uid); return; }
+  const r=await ledger(env,"referral",{uid:String(uid),inviter:m[1],seed:await seed(env,uid),inviterSeed:await seed(env,m[1])});
+  if(r.ok) await tg(env,"sendMessage",{chat_id:Number(m[1]),text:"🎉 Твой друг запустил бота. Тебе +1 бесплатная генерация!"});
 }
 
 /* ---------- Telegram bot ---------- */
@@ -158,7 +133,7 @@ function say(env, chatId, text, origin) {
 }
 
 async function handleUpdate(update, env, origin) {
-  if (update.pre_checkout_query) return tg(env, "answerPreCheckoutQuery", { pre_checkout_query_id: update.pre_checkout_query.id, ok: true });
+  if (update.pre_checkout_query) return tg(env, "answerPreCheckoutQuery", { pre_checkout_query_id: update.pre_checkout_query.id, ok: false, error_message: "Оплата пока недоступна." });
   if (update.callback_query) return handleCallback(update.callback_query, env);
   const m = update.message;
   if (!m || !m.chat) return;
@@ -179,9 +154,9 @@ async function handleUpdate(update, env, origin) {
   if (isAdmin(env, uid) && text.startsWith("/grant")) {
     const gm = text.match(/^\/grant\s+(\d+)\s+(\d+)/);
     if (!gm) return say(env, chatId, "Формат: /grant ID сумма_в_рублях", origin);
-    const g = await getUser(env, gm[1]);
-    g.user.bal += Number(gm[2]);
-    await saveUser(env, gm[1], g.user);
+    const amount=Number(gm[2]);
+    if(!Number.isSafeInteger(amount)||amount<1||amount>15000) return say(env,chatId,"Сумма от 1 до 15000 ₽",origin);
+    await ledger(env,"credit",{uid:gm[1],amount,key:"grant:"+update.update_id,seed:await seed(env,gm[1])});
     await tg(env, "sendMessage", { chat_id: Number(gm[1]), text: "На баланс начислено " + gm[2] + " ₽ ✅" });
     return say(env, chatId, "Начислено " + gm[2] + " ₽ пользователю " + gm[1], origin);
   }
@@ -231,7 +206,7 @@ async function cyFail(r) {
   return err;
 }
 
-async function startPhoto(env, prompt, photos, ratio, quality) {
+async function startPhoto(env, prompt, photos, ratio, quality, id) {
   const settings = { model: "nano-banana-3", prompt, size: ratio, resolution: quality || "1K" };
   if (photos.length) {
     const urls = [];
@@ -240,7 +215,7 @@ async function startPhoto(env, prompt, photos, ratio, quality) {
   }
   const r = await cy(env, "/tasks", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+    headers: { "Content-Type": "application/json", "Idempotency-Key": id },
     body: JSON.stringify({ model: "banana_pro", settings }),
   });
   if (!r.ok) throw await cyFail(r);
@@ -249,6 +224,7 @@ async function startPhoto(env, prompt, photos, ratio, quality) {
 
 /* ---------- API для приложения ---------- */
 async function generateApi(request, env) {
+  if (env.PREVIEW_MODE === "1" || env.GENERATION_ENABLED !== "1" || !env.LEDGER) return Response.json({error:"Генерация отключена в тестовой версии."},{status:503});
   if (!env.BOT_TOKEN) return Response.json({ error: "Не настроена проверка Telegram" }, { status: 503 });
   if (!env.CYHUB_API_KEY) return Response.json({ error: "Генерация ещё не настроена" }, { status: 503 });
   if (Number(request.headers.get("Content-Length") || 0) > 8 * 1024 * 1024) {
@@ -281,15 +257,15 @@ async function generateApi(request, env) {
     const ratio = ["1:1", "3:4", "4:3", "2:3", "3:2", "4:5", "5:4", "9:16", "16:9"].includes(wantRatio) ? wantRatio : (width > height * 1.2 ? "4:3" : height > width * 1.2 ? "3:4" : "1:1");
 
       const qraw = String(data.get("quality") || "1K");
-    const quality = PHOTO_PRICES[qraw] ? qraw : "1K";
-    slot = await takeSlot(env, uid, PHOTO_PRICES[quality]);
+    const quality = Object.hasOwn(PHOTO_PRICES,qraw) ? qraw : "1K";
+    slot = await takeSlot(env, uid, PHOTO_PRICES[quality], "photo", requestId(request));
     if (!slot.ok) {
       return Response.json({ error: slotMessage(slot) }, { status: slot.reason === "config" ? 503 : 429 });
     }
 
-        const id = await startPhoto(env, prompt, files, ratio, quality);
-    await env.LIMITS.put("task:" + id, JSON.stringify({ uid, kind: slot.kind, cost: slot.cost, refunded: false }), { expirationTtl: 86400 });
-    return Response.json({ task: id, left: slot.left });
+        const remote = await startPhoto(env, prompt, files, ratio, quality, slot.job.id);
+    await ledger(env,"attach",{id:slot.job.id,uid,remote});
+    return Response.json({ task: slot.job.id, left: slot.left });
   } catch (e) {
     console.error("generate error:", e.message);
     await refund(env, uid, slot);
@@ -300,35 +276,53 @@ async function generateApi(request, env) {
   }
 }
 
+async function inspectJob(env,j) {
+  if (!j.remote) {
+    if (Date.now()-j.ts>15*60*1000 && j.status==="starting") return ledger(env,"settle",{id:j.id,status:"failed"});
+    return j;
+  }
+  if (j.status==="failed" || j.status==="succeeded") return j;
+  if (Date.now()-j.ts>60*60*1000) return ledger(env,"settle",{id:j.id,status:"failed"});
+  const r=await cy(env,"/tasks/"+encodeURIComponent(j.remote));
+  if(!r.ok) return j;
+  const t=await r.json();
+  if (["failed","cancelled"].includes(t.status)) return ledger(env,"settle",{id:j.id,status:"failed"});
+  if (t.status==="succeeded") {
+    const art=t.result?.artifacts?.[0];
+    if(!art) return ledger(env,"settle",{id:j.id,status:"failed"});
+    // Confirm the artifact can be retrieved before finalizing a charge.
+    const f=await cy(env,"/tasks/"+encodeURIComponent(j.remote)+"/artifacts/"+encodeURIComponent(art.index));
+    if(!f.ok) return j;
+    await f.body?.cancel();
+    return ledger(env,"settle",{id:j.id,status:"succeeded"});
+  }
+  return j;
+}
 async function taskApi(request, env) {
-  const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
-  if (!uid) return Response.json({ error: "auth" }, { status: 401 });
-  const id = new URL(request.url).searchParams.get("id") || "";
-  if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) return Response.json({ error: "bad id" }, { status: 400 });
-  const raw = await env.LIMITS.get("task:" + id);
-  const rec = raw ? JSON.parse(raw) : null;
-  if (!rec || String(rec.uid) !== String(uid)) return Response.json({ error: "not found" }, { status: 404 });
-
-  const r = await cy(env, "/tasks/" + id);
-  if (!r.ok) return Response.json({ status: "running" });
-  const t = await r.json();
-
-  if (t.status === "succeeded") {
-    const art = t.result && t.result.artifacts && t.result.artifacts[0];
-    if (!art) return Response.json({ status: "failed", error: "Результат не получен" });
-    const f = await cy(env, "/tasks/" + id + "/artifacts/" + art.index);
-    if (!f.ok) return Response.json({ status: "running" });
-    return new Response(f.body, { headers: { "Content-Type": f.headers.get("Content-Type") || "image/jpeg", "Cache-Control": "no-store" } });
-  }
-  if (t.status === "failed" || t.status === "cancelled") {
-    if (!rec.refunded) {
-      rec.refunded = true;
-      await env.LIMITS.put("task:" + id, JSON.stringify(rec), { expirationTtl: 86400 });
-      await refund(env, uid, { ok: true, kind: rec.kind, cost: rec.cost || 0 });
-    }
-    return Response.json({ status: "failed", error: "Не удалось создать изображение. Деньги не списаны." });
-  }
-  return Response.json({ status: t.status || "running" });
+  const uid=await verifyTelegram(request.headers.get("X-Telegram-Init-Data"),env.BOT_TOKEN);
+  if(!uid) return Response.json({error:"auth"},{status:401});
+  if(env.PREVIEW_MODE==="1" || env.GENERATION_ENABLED!=="1" || !env.LEDGER) return Response.json({error:"config"},{status:503});
+  const id=new URL(request.url).searchParams.get("id")||"";
+  if(!/^[A-Za-z0-9-]{16,80}$/.test(id)) return Response.json({error:"bad id"},{status:400});
+  let j=await ledger(env,"get",{id,uid});
+  if(!j) return Response.json({error:"not found"},{status:404});
+  j=await inspectJob(env,j);
+  if(j.status==="failed") return Response.json({status:"failed",error:"Генерация не удалась. Средства возвращены."});
+  if(j.status!=="succeeded") return Response.json({status:j.status});
+  const r=await cy(env,"/tasks/"+encodeURIComponent(j.remote));
+  if(!r.ok) return Response.json({status:"succeeded",error:"Файл временно недоступен."});
+  const t=await r.json(), art=t.result?.artifacts?.[0];
+  if(!art) return Response.json({status:"succeeded",error:"Файл недоступен."});
+  const f=await cy(env,"/tasks/"+encodeURIComponent(j.remote)+"/artifacts/"+encodeURIComponent(art.index));
+  if(!f.ok) return Response.json({status:"succeeded",error:"Файл временно недоступен."});
+  return new Response(f.body,{headers:{"Content-Type":f.headers.get("Content-Type")||(j.media==="video"?"video/mp4":"image/jpeg"),"Cache-Control":"no-store"}});
+}
+async function historyApi(request,env) {
+  const uid=await verifyTelegram(request.headers.get("X-Telegram-Init-Data"),env.BOT_TOKEN);
+  if(!uid) return Response.json({error:"auth"},{status:401});
+  if(!env.LEDGER) return Response.json({error:"config"},{status:503});
+  const jobs=await ledger(env,"history",{uid});
+  return Response.json({jobs:jobs.map(({id,media,status,ts,cost})=>({id,media,status,ts,cost}))},{headers:{"Cache-Control":"no-store"}});
 }
 
 async function meApi(request, env) {
@@ -352,7 +346,7 @@ async function consentApi(request, env) {
 }
 
 async function verifyTelegram(initData, botToken) {
-  if (!initData || initData.length > 10000) return null;
+  if (!botToken || !initData || initData.length > 10000) return null;
   try {
     const p = new URLSearchParams(initData);
     const hash = p.get("hash");
@@ -401,90 +395,37 @@ async function uploadFile(env, blob) {
   return (await up.json()).url;
 }
 
-async function videoApi(request, env) {
-  if (!env.BOT_TOKEN || !env.CYHUB_API_KEY) return Response.json({ error: "Видео ещё не настроено" }, { status: 503 });
-  const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
-  if (!uid) return Response.json({ error: "Открой приложение заново через Telegram." }, { status: 401 });
-  if (!env.LIMITS) return Response.json({ error: "Хранилище не настроено" }, { status: 503 });
-  if (!isAdmin(env, uid) && !(await env.LIMITS.get("cons:" + uid))) {
-    return Response.json({ error: "Сначала прими условия использования." }, { status: 403 });
-  }
-
-  let kind = "admin", cost = 0;
-  if (!isAdmin(env, uid)) {
-    const { user } = await getUser(env, uid);
-    if (user.bal < PRICE_VIDEO) return Response.json({ error: "Видео стоит " + PRICE_VIDEO + " ₽, на балансе " + user.bal + " ₽. Пополни баланс: напиши боту /buy" }, { status: 402 });
-    user.bal -= PRICE_VIDEO;
-    await saveUser(env, uid, user);
-    kind = "paid"; cost = PRICE_VIDEO;
-  }
-
+async function videoApi(request,env) {
+  if (env.PREVIEW_MODE==="1" || env.GENERATION_ENABLED!=="1" || !env.LEDGER) return Response.json({error:"Генерация отключена в тестовой версии."},{status:503});
+  if(!env.BOT_TOKEN || !env.CYHUB_API_KEY || !env.LIMITS) return Response.json({error:"Видео ещё не настроено"},{status:503});
+  const uid=await verifyTelegram(request.headers.get("X-Telegram-Init-Data"),env.BOT_TOKEN);
+  if(!uid) return Response.json({error:"Открой приложение через Telegram."},{status:401});
+  if(!isAdmin(env,uid)&&!(await env.LIMITS.get("cons:"+uid))) return Response.json({error:"Сначала прими условия использования."},{status:403});
+  if(Number(request.headers.get("Content-Length")||0)>8*1024*1024) return Response.json({error:"Запрос слишком большой"},{status:413});
+  let slot;
   try {
-    const data = await request.formData();
-    const prompt = VIDEO_PROMPTS[String(data.get("effect") || "")];
-    const photo = data.get("input_image_0");
-    if (!prompt) throw Object.assign(new Error("bad effect"), { code: "bad_input" });
-    if (!photo || typeof photo.arrayBuffer !== "function" || photo.size < 1 || photo.size > MAX_IMAGE || !TYPES.includes(photo.type)) {
-      throw Object.assign(new Error("bad photo"), { code: "bad_input" });
-    }
-    const url = await uploadFile(env, new Blob([await photo.arrayBuffer()], { type: photo.type }));
-    const r = await cy(env, "/tasks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify({ model: "kling_pro", settings: { model_version: "v4.0-flash", prompt, start_frame: [url], length: 5, quality: "720p" } }),
-    });
-    if (!r.ok) throw await cyFail(r);
-    const id = (await r.json()).id;
-    const jobs = JSON.parse((await env.LIMITS.get("jobs")) || "[]");
-    jobs.push({ id, uid, kind, cost, ts: Date.now(), tries: 0 });
-    await env.LIMITS.put("jobs", JSON.stringify(jobs));
-    return Response.json({ ok: true, task: id });
-  } catch (e) {
-    console.error("video error:", e.message);
-    await refund(env, uid, { ok: true, kind, cost });
-    if (e.code === "bad_input") return Response.json({ error: "Выбери эффект и загрузи фото (JPG, PNG или WEBP)." }, { status: 400 });
-    if (e.code === "insufficient_funds") return Response.json({ error: "Сервис временно недоступен. Деньги не списаны." }, { status: 503 });
-    return Response.json({ error: "Не удалось запустить видео. Деньги не списаны." }, { status: 500 });
+    const data=await request.formData();
+    const effect=String(data.get("effect")||""),prompt=Object.hasOwn(VIDEO_PROMPTS,effect)?VIDEO_PROMPTS[effect]:null,photo=data.get("input_image_0");
+    if(!prompt||!photo||typeof photo.arrayBuffer!=="function"||photo.size<1||photo.size>MAX_IMAGE||!TYPES.includes(photo.type)) return Response.json({error:"Выбери эффект и загрузи JPG, PNG или WEBP."},{status:400});
+    slot=await takeSlot(env,uid,PRICE_VIDEO,"video",requestId(request));
+    if(!slot.ok) return Response.json({error:slotMessage(slot)},{status:429});
+    const url=await uploadFile(env,new Blob([await photo.arrayBuffer()],{type:photo.type}));
+    const r=await cy(env,"/tasks",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":slot.job.id},body:JSON.stringify({model:"kling_pro",settings:{model_version:"v4.0-flash",prompt,start_frame:[url],length:5,quality:"720p"}})});
+    if(!r.ok) throw await cyFail(r);
+    const remote=(await r.json()).id;
+    await ledger(env,"attach",{id:slot.job.id,uid,remote});
+    return Response.json({ok:true,task:slot.job.id});
+  } catch(e) {
+    console.error("video error:",e.message);
+    await refund(env,uid,slot);
+    return Response.json({error:"Не удалось запустить видео. Проверь историю и баланс."},{status:500});
   }
 }
-
 async function processJobs(env) {
-  const raw = await env.LIMITS.get("jobs");
-  const jobs = JSON.parse(raw || "[]");
-  if (!jobs.length) return;
-  const keep = [];
-  for (const j of jobs) {
-    try {
-      const r = await cy(env, "/tasks/" + j.id);
-      if (!r.ok) { keep.push(j); continue; }
-      const t = await r.json();
-      if (t.status === "succeeded") {
-        const art = t.result && t.result.artifacts && t.result.artifacts[0];
-        const f = art ? await cy(env, "/tasks/" + j.id + "/artifacts/" + art.index) : null;
-        if (!f || !f.ok) throw new Error("download failed");
-        const fd = new FormData();
-        fd.append("chat_id", String(j.uid));
-        fd.append("video", await f.blob(), "video.mp4");
-        fd.append("caption", "✨ Твоё видео готово! AI Bratishka");
-        fd.append("supports_streaming", "true");
-        const resp = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/sendVideo", { method: "POST", body: fd });
-        const jr = await resp.json();
-        if (!jr.ok) throw new Error("sendVideo: " + (jr.description || ""));
-      } else if (t.status === "failed" || t.status === "cancelled") {
-        await refund(env, j.uid, { ok: true, kind: j.kind, cost: j.cost || 0 });
-        await tg(env, "sendMessage", { chat_id: Number(j.uid), text: "Не удалось создать видео 😔 Деньги возвращены на баланс, попробуй ещё раз." });
-      } else if (Date.now() - j.ts > 45 * 60 * 1000) {
-        await tg(env, "sendMessage", { chat_id: Number(j.uid), text: "Видео заняло слишком долго и не получилось. Напиши в поддержку, если списались деньги." });
-      } else {
-        keep.push(j);
-      }
-    } catch (e) {
-      console.error("job error:", e.message);
-      j.tries = (j.tries || 0) + 1;
-      if (j.tries < 5) keep.push(j);
-    }
+  if(env.PREVIEW_MODE==="1" || env.GENERATION_ENABLED!=="1" || !env.LEDGER) return;
+  for(const j of await ledger(env,"pending")){
+    try { await inspectJob(env,j); } catch(e){console.error("job reconciliation:",e.message);}
   }
-  await env.LIMITS.put("jobs", JSON.stringify(keep));
 }
 
 async function supportApi(request, env) {
@@ -524,18 +465,8 @@ function sendPacks(env, chatId) {
   });
 }
 
-async function sendInvoiceRub(env, chatId, rub, origin) {
-  if (!Number.isInteger(rub) || rub < TOPUP_MIN || rub > TOPUP_MAX) return say(env, chatId, "Сумма от " + TOPUP_MIN + " до " + TOPUP_MAX + " ₽.", origin);
-  if (!env.PAYMENT_TOKEN) return tg(env, "sendMessage", { chat_id: chatId, text: "Оплата ещё подключается. Напиши в поддержку в студии, и мы пополним баланс вручную." });
-  return tg(env, "sendInvoice", {
-    chat_id: chatId,
-    title: "Пополнение баланса AI Bratishka",
-    description: "Фото " + PRICE_PHOTO + " ₽, видео " + PRICE_VIDEO + " ₽. Сумма пополнения: " + rub + " ₽.",
-    payload: "topup",
-    provider_token: env.PAYMENT_TOKEN,
-    currency: "RUB",
-    prices: [{ label: "Пополнение баланса", amount: rub * 100 }],
-  });
+async function sendInvoiceRub(env,chatId,rub,origin) {
+  return say(env,chatId,"Оплата временно отключена до завершения настройки Telegram Stars.",origin);
 }
 
 async function handleCallback(cb, env) {
@@ -546,18 +477,14 @@ async function handleCallback(cb, env) {
   return sendInvoiceRub(env, chatId, Number(m[1]), "");
 }
 
-async function handlePayment(m, env, origin) {
-  const sp = m.successful_payment;
-  const uid = m.from ? m.from.id : m.chat.id;
-  if (sp.invoice_payload !== "topup" || !env.LIMITS) return;
-  const key = "pay:" + sp.telegram_payment_charge_id;
-  if (await env.LIMITS.get(key)) return;
-  const rub = Math.round(sp.total_amount / 100);
-  await env.LIMITS.put(key, JSON.stringify({ uid, rub, ts: Date.now() }));
-  const { user } = await getUser(env, uid);
-  user.bal += rub;
-  await saveUser(env, uid, user);
-  return say(env, m.chat.id, "Оплата прошла ✅ На баланс зачислено " + rub + " ₽. Баланс: " + user.bal + " ₽.", origin);
+async function handlePayment(m,env,origin) {
+  const sp=m.successful_payment,uid=String(m.from?m.from.id:m.chat.id);
+  // Accept only already completed legacy RUB invoices; do not create new ones.
+  if(sp.invoice_payload!=="topup" || sp.currency!=="RUB" || !Number.isSafeInteger(sp.total_amount) || sp.total_amount%100!==0 || !sp.telegram_payment_charge_id) return;
+  const rub=sp.total_amount/100;
+  if(rub<TOPUP_MIN||rub>TOPUP_MAX) return;
+  const r=await ledger(env,"credit",{uid,amount:rub,key:"pay:"+sp.telegram_payment_charge_id,seed:await seed(env,uid)});
+  if(!r.duplicate) return say(env,m.chat.id,"Оплата зачислена. Баланс: "+r.user.bal+" ₽.",origin);
 }
 
 /* ---------- Сохранение результата в чат ---------- */

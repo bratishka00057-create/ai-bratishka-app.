@@ -1,33 +1,19 @@
-
-name = "ai-bratishka-app"
+# Isolated preview only. Never deploy this configuration over production.
+name = "ai-bratishka-preview-safe"
 main = "worker.js"
 compatibility_date = "2026-11-15"
-
-[ai]
-binding = "AI"
-
+[vars]
+PREVIEW_MODE = "1"
+GENERATION_ENABLED = "0"
 [assets]
 directory = "./public"
 binding = "ASSETS"
 html_handling = "none"
 not_found_handling = "none"
-
-[observability.logs]
-enabled = true
-head_sampling_rate = 1
-invocation_logs = true
-persist = true
-
-[observability.traces]
-enabled = false
-head_sampling_rate = 1
-persist = true
-
-[observability.issue_detection]
-enabled = false
-
-[[kv_namespaces]]
-binding = "LIMITS"
-id = "56dfda2be1cb4390b8dff4c51efae630"
-[triggers]
-crons = ["* * * * *"]
+[[durable_objects.bindings]]
+name = "LEDGER"
+class_name = "GenerationLedger"
+[[migrations]]
+tag = "preview-ledger-v1"
+new_sqlite_classes = ["GenerationLedger"]
+# No production KV, bot token, payment token or provider credentials.

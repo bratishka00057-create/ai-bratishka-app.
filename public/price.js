@@ -71,9 +71,11 @@
     if (!b) return;
     var price = vp(), adm = me && me.admin;
     b.textContent = "🎥 СОЗДАТЬ ВИДЕО" + (adm ? "" : " · " + price + " ₽");
-    var ex = $("#vshort"); if (ex) ex.remove();
+    var ex = $("#vshort");
     var n = adm ? 0 : need(price);
-    if (n > 0) {
+    if (ex && n <= 0) ex.remove();
+    if (ex && n > 0) { var label=ex.querySelector("span"); var value="Не хватает "+n+" ₽"; if(label.textContent!==value) label.textContent=value; }
+    if (n > 0 && !ex) {
       var d = document.createElement("div");
       d.id = "vshort"; d.className = "short on";
       d.innerHTML = "<span>Не хватает " + n + ' ₽</span><button id="vtop">Пополнить</button>';

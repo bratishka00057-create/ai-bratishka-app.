@@ -113,20 +113,49 @@
       pg.querySelectorAll(".gi").forEach(function (b) { b.onclick = function () { viewer(l[Number(b.dataset.i)]); }; });
     });
   }
+  async function serverHistory() {
+    var target=pg.querySelector("#server-jobs"); if(!target)return;
+    try {
+      var r=await fetch("/api/history",{headers:H});
+      if(!r.ok){target.textContent="Серверная история доступна при входе через Telegram.";return;}
+      var a=await r.json();if(!target.isConnected)return;
+      var jobs=a.jobs||[]; target.textContent="";
+      if(!jobs.length){target.textContent="Серверных задач пока нет.";return;}
+      jobs.forEach(function(j){
+        var card=document.createElement("div");card.className="card";
+        var title=document.createElement("b");title.textContent=(j.media==="video"?"Видео":"Фото")+" · "+({starting:"Принято",running:"В работе",succeeded:"Готово",failed:"Не удалось"}[j.status]||j.status);
+        card.appendChild(title);
+        var date=document.createElement("p");date.className="pgd";date.textContent=new Date(j.ts).toLocaleString("ru-RU");card.appendChild(date);
+        if(j.status==="succeeded"){
+          var btn=document.createElement("button");btn.className="pb main";btn.textContent="Открыть файл";
+          btn.onclick=async function(){btn.disabled=true;try{
+            var f=await fetch("/api/task?id="+encodeURIComponent(j.id),{headers:H});
+            if(!f.ok||(f.headers.get("Content-Type")||"").includes("json"))throw Error("Файл пока недоступен");
+            var blob=await f.blob(),url=URL.createObjectURL(blob),el=document.createElement(j.media==="video"?"video":"img");el.className="big";el.src=url;
+            if(j.media==="video")el.controls=true;card.appendChild(el);
+            var down=document.createElement("a");down.href=url;down.download=j.media==="video"?"AI-Bratishka.mp4":"AI-Bratishka.jpg";down.textContent="Скачать файл";card.appendChild(down);btn.remove();
+          }catch(e){btn.textContent=e.message;btn.disabled=false;}};
+          card.appendChild(btn);
+        }
+        target.appendChild(card);
+      });
+    }catch(e){if(target.isConnected)target.textContent="Не удалось загрузить серверную историю.";}
+  }
   function history() {
     all().then(function (l) {
-      if (!l.length) return show("История", '<div class="empty">История пока пуста.</div>');
-      show("История", l.map(function (it, i) {
+      if (!l.length) {show("История", '<div id="server-jobs" class="pgd">Загружаю задачи…</div><div class="empty">Локальных работ пока нет.</div>');serverHistory();return;}
+      show("История", '<div id="server-jobs" class="pgd">Загружаю задачи…</div>' + l.map(function (it, i) {
         var d = new Date(it.id).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
         return '<div class="hr"><img src="' + URL.createObjectURL(it.blob) + '" alt=""><div><small>' + d + "</small><p>" + esc(it.prompt || "Без описания") + '</p></div><button class="pb" data-i="' + i + '">Повторить</button></div>';
       }).join(""));
+      serverHistory();
       pg.querySelectorAll(".hr").forEach(function (row, i) {
         row.querySelectorAll("img, div").forEach(function (el) {
           el.style.cursor = "pointer";
           el.onclick = function () { viewer(l[i], history); };
         });
       });
-      pg.querySelectorAll(".pb").forEach(function (b) {
+      pg.querySelectorAll(".hr .pb").forEach(function (b) {
         b.onclick = function () {
           var it = l[Number(b.dataset.i)];
           closePg();

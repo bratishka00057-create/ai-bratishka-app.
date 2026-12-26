@@ -98,6 +98,7 @@
       if (ct.indexOf("application/json") === 0) {
         var j = await s.json().catch(function () { return {}; });
         if (j.status === "failed") return json({ error: j.error || "Не удалось создать изображение." }, 500);
+        if (j.status === "succeeded" && j.error) return json({error:j.error+" Проверь Историю."}, 503);
         continue;
       }
       if (!s.ok) continue;

@@ -22,7 +22,7 @@
 
   function render() {
     pg.innerHTML = '<div class="pgh">Видео</div>' +
-      '<p class="pgd">Выбери эффект и загрузи фото с лицом. Ролик на 5 секунд со звуком стоит 170 ₽ и придёт в чат с ботом через 3-5 минут, студию можно закрыть.</p>' +
+      '<p class="pgd">Выбери эффект и загрузи фото с лицом. Ролик на 5 секунд стоит 170 ₽. Статус и результат появятся в Истории; студию можно закрыть.</p>' +
       FX.map(function (x) {
         return '<button class="mdl' + (x[0] === sel ? " on" : "") + '" data-k="' + x[0] + '"><span class="ic">' + x[1] + "</span><span><b>" + x[2] + "</b></span></button>";
       }).join("") +
@@ -45,10 +45,10 @@
       var d = new FormData();
       d.append("effect", sel);
       d.append("input_image_0", await prep(file), "photo.jpg");
-      var r = await fetch("/api/video", { method: "POST", headers: { "X-Telegram-Init-Data": tg.initData }, body: d });
+      var r = await fetch("/api/video", { method: "POST", headers: { "X-Telegram-Init-Data": tg.initData, "X-Generation-Id": crypto.randomUUID() }, body: d });
       var a = await r.json().catch(function () { return {}; });
       if (!r.ok) throw new Error(a.error || "Ошибка");
-      st.textContent = "Готово! Ролик придёт в чат с ботом через 3-5 минут.";
+      st.textContent = "Запрос принят! Следи за статусом в Истории.";
     } catch (e) {
       st.textContent = "Не получилось: " + e.message;
     }
@@ -56,4 +56,8 @@
   }
 
   navs[3].addEventListener("click", render);
+  document.querySelectorAll("main .vid[data-effect]").forEach(function(b){
+    b.addEventListener("click",function(){sel=b.dataset.effect;navs[3].click();});
+  });
+  var all=$("#allVideo");if(all)all.addEventListener("click",function(){navs[3].click();});
 })();

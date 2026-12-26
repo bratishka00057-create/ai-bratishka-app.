@@ -41,11 +41,14 @@
   cm.addEventListener("click", function (e) { var b = e.target.closest("[data-d]"); if (b) openDoc(b.dataset.d); });
 
   function has() { try { return localStorage.getItem("brat_cons") === VERSION; } catch (e) { return false; } }
-  $("#cmo").onclick = function () {
-    try { localStorage.setItem("brat_cons", VERSION); } catch (e) {}
-    cm.hidden = true;
-    fetch("/api/consent", { method: "POST", headers: { "X-Telegram-Init-Data": (tg && tg.initData) || "", "Content-Type": "application/json" }, body: JSON.stringify({ v: VERSION }) }).catch(function () {});
-    var s = $("#status"); if (s) s.textContent = "Спасибо! Нажми «Создать» ещё раз.";
+  $("#cmo").onclick = async function () {
+    var button=this;button.disabled=true;
+    try {
+      var r=await fetch("/api/consent",{method:"POST",headers:{"X-Telegram-Init-Data":(tg&&tg.initData)||"","Content-Type":"application/json"},body:JSON.stringify({v:VERSION})});
+      if(!r.ok) throw Error("Не удалось сохранить согласие. Открой студию через Telegram.");
+      try {localStorage.setItem("brat_cons",VERSION);}catch(e){}
+      cm.hidden=true;var st=$("#status"); if(st)st.textContent="Спасибо! Нажми «Создать» ещё раз.";
+    } catch(e) {button.textContent=e.message;} finally {button.disabled=false;}
   };
 
   var f2 = window.fetch;
