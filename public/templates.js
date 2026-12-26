@@ -115,7 +115,8 @@
     'Мода и журнальные обложки|Спа-день|f': 'spa-day.jpg',
     'Кино и постеры|Фея|f': 'forest-fairy.jpg',
     'Тренды|Вечером на гелике|m': 'evening-g-class.jpg',
-    'Тренды|Зимняя роскошь|f': 'winter-luxury.jpg'
+    'Тренды|Зимняя роскошь|f': 'winter-luxury.jpg',
+    'Тренды|За мной на каток|f': 'follow-me-ice-rink.jpg'
   };
 
   function draw() {
