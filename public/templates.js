@@ -104,7 +104,16 @@
     'Тренды|Багажник мандаринов|u': 'mandarin-trunk.jpg',
     'Тренды|Закат у мерса|u': 'mercedes-sunset.jpg',
     'Тренды|Гелик с ёлкой|u': 'g-wagon-christmas.jpg',
-    'Мода и журнальные обложки|Красная дорожка|f': 'red-carpet.jpg'
+    'Мода и журнальные обложки|Красная дорожка|f': 'red-carpet.jpg',
+    'Тренды|Мерседес у дома|u': 'mercedes-at-home.jpg',
+    'Тренды|Свой самолет|u': 'private-jet.jpg',
+    'Тренды|Уютный дом в горах|u': 'mountain-chalet.jpg',
+    'Тренды|Селфи с Гринчем|u': 'grinch-selfie.jpg',
+    'Мода и журнальные обложки|Теннисный клуб|f': 'tennis-club.jpg',
+    'Мода и журнальные обложки|Конный клуб|f': 'equestrian-club.jpg',
+    'Мода и журнальные обложки|Шопинг в городе|f': 'city-shopping.jpg',
+    'Мода и журнальные обложки|Спа-день|f': 'spa-day.jpg',
+    'Кино и постеры|Фея|f': 'forest-fairy.jpg'
   };
 
   function draw() {
