@@ -21,6 +21,7 @@
     } else if (s) {
       s.textContent = "Нажми «Создать», чтобы повторить, или измени описание.";
     }
+    if(window.__previewSafe){var go=$("#go");if(go)go.disabled=true;if(s)s.textContent="Тестовая версия: генерация отключена, списаний нет.";}
     fresh = true;
   }).observe(studio, { attributes: true, attributeFilter: ["hidden"] });
 })();

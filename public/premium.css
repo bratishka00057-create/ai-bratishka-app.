@@ -42,19 +42,18 @@ body:has(.pg:not([hidden])),body:has(#studio:not([hidden])){overflow:hidden}
 .tgrid .tc.has-template-cover .template-category,.tgrid .tc.has-template-cover .template-title{position:relative;color:#fff;text-shadow:0 1px 5px #000}
 .tgrid .tc.has-template-cover .template-title small{color:#f3e7d2}
 
-/* Template preview: whole image / native video controls, separate from generation. */
-.template-detail{position:fixed;inset:0;margin:auto;width:min(100%,520px);max-width:100%;height:100%;height:100dvh;max-height:100%;padding:0;border:0;background:#090806;color:#f6f1e7;overflow:hidden}
-.template-detail[open]{display:flex;flex-direction:column}
-.template-detail::backdrop{background:#000c}
-.template-detail-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:calc(max(env(safe-area-inset-top,0px),var(--top,0px)) + 15px) 18px 14px;border-bottom:1px solid #6b512c55;flex-shrink:0}
-.template-detail-head p{font-size:11px;color:#dab87d;letter-spacing:.07em;margin-bottom:5px}
-.template-detail-head h2{font-size:22px;line-height:1.2;overflow-wrap:anywhere}
-.template-detail-close{flex:none;width:42px;height:42px;border-radius:50%;border:1px solid #816438;background:#1a1510;color:#ebcb91;font-size:27px}
-.template-detail-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px 16px 20px}
-.template-detail-media{display:grid;place-items:center;overflow:hidden;border:1px solid #7d613d88;border-radius:18px;background:#050505}
-.template-detail-media img,.template-detail-media video{display:block;width:100%;height:auto;max-height:64vh;max-height:64dvh;object-fit:contain}
-.template-detail-empty{display:grid;place-items:center;text-align:center;min-height:180px;padding:28px;color:#b5a68d;font-size:14px}
-.template-detail-description{margin:14px 3px 0;color:#c5b9a5;font-size:14px;line-height:1.5}
-.template-detail-footer{flex:none;padding:14px 16px calc(14px + env(safe-area-inset-bottom,0px));border-top:1px solid #6b512c55;background:#0d0b08}
-.template-detail-use{width:100%;border-radius:16px;padding:16px 12px;background:var(--gg);color:#1a1204;font-weight:800;font-size:16px}
-@media(min-width:650px){.template-detail{height:min(90dvh,850px);border:1px solid #72552d;border-radius:24px}.template-detail-media img,.template-detail-media video{max-height:58dvh}}
+/* Template example and the original generation form on one scrollable screen. */
+.template-studio .sbar{align-items:flex-start}
+.template-studio .sbar button{flex:none;padding:4px 0}
+.template-studio .sbar .disp{font-size:clamp(23px,6vw,30px);line-height:1.15;overflow-wrap:anywhere}
+.template-preview{margin:0 0 16px}
+.template-preview-media{display:grid;place-items:center;overflow:hidden;border:1px solid #7d613d88;border-radius:20px;background:#050505}
+.template-preview-media img,.template-preview-media video{display:block;width:100%;height:auto;max-height:75vh;max-height:75dvh;object-fit:contain}
+.template-preview-empty{display:grid;place-items:center;text-align:center;min-height:180px;padding:28px;color:#b5a68d;font-size:14px}
+.template-preview-description{margin:12px 3px 0;color:#c5b9a5;font-size:14px;line-height:1.5}
+.template-preview-studio-title{font-size:21px;color:#edca84;padding:20px 0 0;margin-top:18px;border-top:1px solid #6b512c75}
+.video-template-page{max-width:480px;margin:0 auto}
+.video-template-head{display:flex;flex-direction:column;align-items:flex-start;gap:0}
+.video-template-head .pgh{padding:0 0 14px}
+.video-template-page #video-template-form .section-title{font-size:15px;margin-top:0}
+.video-template-page .video-form .pgd{margin-top:8px}

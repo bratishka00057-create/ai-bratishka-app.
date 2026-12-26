@@ -27,21 +27,19 @@
 
   /* кнопка «Назад» слева сверху */
   var studio = $("#studio"), pg = $(".pg");
-  function where() { if(window.BrTemplateDetail&&window.BrTemplateDetail.isOpen())return "detail"; return studio && !studio.hidden ? "studio" : (pg && !pg.hidden ? "pg" : ""); }
+  function where() { return studio && !studio.hidden ? "studio" : (pg && !pg.hidden ? "pg" : ""); }
   function sync() {
     try { if (where()) tg.BackButton.show(); else tg.BackButton.hide(); } catch (e) {}
   }
   try {
     tg.BackButton.onClick(function () {
       var w = where();
-      if (w === "detail") { window.BrTemplateDetail.close(); }
-      else if (w === "studio") { var b = $("#sback"); if (b) b.click(); }
-      else if (w === "pg") { var h = document.querySelector("nav button"); if (h) h.click(); }
+      if (w === "studio") { var b = $("#sback"); if (b) b.click(); }
+      else if (w === "pg") { var h = pg.querySelector("#video-template-back") || document.querySelector("nav button"); if (h) h.click(); }
       sync();
     });
   } catch (e) {}
   if (studio) new MutationObserver(sync).observe(studio, { attributes: true, attributeFilter: ["hidden"] });
   if (pg) new MutationObserver(sync).observe(pg, { attributes: true, attributeFilter: ["hidden"] });
-  document.addEventListener("bratishka-template-detail",sync);
   sync();
 })();
