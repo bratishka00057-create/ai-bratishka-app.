@@ -118,7 +118,8 @@
     'Тренды|Зимняя роскошь|f': 'winter-luxury.jpg',
     'Тренды|За мной на каток|f': 'follow-me-ice-rink.jpg',
     'Тренды|Морозный шик|f': 'frosty-chic.jpg',
-    'Тренды|Бургунди на снегу|f': 'burgundy-in-the-snow.jpg'
+    'Тренды|Бургунди на снегу|f': 'burgundy-in-the-snow.jpg',
+    'Тренды|Альпийская ночь|f': 'alpine-night.jpg'
   };
 
   function draw() {
