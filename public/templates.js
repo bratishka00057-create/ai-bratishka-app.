@@ -116,7 +116,8 @@
     'Кино и постеры|Фея|f': 'forest-fairy.jpg',
     'Тренды|Вечером на гелике|m': 'evening-g-class.jpg',
     'Тренды|Зимняя роскошь|f': 'winter-luxury.jpg',
-    'Тренды|За мной на каток|f': 'follow-me-ice-rink.jpg'
+    'Тренды|За мной на каток|f': 'follow-me-ice-rink.jpg',
+    'Тренды|Морозный шик|f': 'frosty-chic.jpg'
   };
 
   function draw() {
