@@ -21,19 +21,20 @@
   }
 
   function render() {
-    pg.innerHTML = '<div class="pgh">Видео</div>' +
-      '<p class="pgd">Выбери эффект и загрузи фото с лицом. Ролик на 5 секунд стоит 170 ₽. Статус и результат появятся в Истории; студию можно закрыть.</p>' +
+    pg.dataset.screen="Видео";
+    pg.innerHTML = '<h1 class="pgh">Видео</h1><div class="video-intro"><span class="video-symbol" aria-hidden="true">▶</span><h2>Оживи свою фотографию</h2><p>Выбери движение и загрузи портрет.</p><div class="video-spec"><span>5 секунд</span><span>Из фото</span></div></div><h2 class="section-title">Эффекты</h2><div class="fx-grid">' +
       FX.map(function (x) {
-        return '<button class="mdl' + (x[0] === sel ? " on" : "") + '" data-k="' + x[0] + '"><span class="ic">' + x[1] + "</span><span><b>" + x[2] + "</b></span></button>";
+        return '<button class="mdl fx' + (x[0] === sel ? " on" : "") + '" aria-pressed="'+(x[0]===sel)+'" data-k="' + x[0] + '"><span class="ic">' + x[1] + "</span><span><b>" + x[2] + "</b></span></button>";
       }).join("") +
-      '<label class="file" style="margin-top:12px!important"><input type="file" id="vph" accept="image/jpeg,image/png,image/webp"><span id="vfn">' + (file ? "Фото выбрано ✓" : "＋ Выбрать фото") + "</span></label>" +
+      '</div><h2 class="section-title">Исходное фото</h2><label class="file video-upload"><input type="file" id="vph" accept="image/jpeg,image/png,image/webp"><span id="vfn">' + (file ? "Фото выбрано ✓" : "＋ Выбрать фото") + "</span></label><p class='pgd'>JPEG, PNG или WebP · результат появится в Истории.</p>" +
       '<button class="gobtn" id="vgo">🎥 СОЗДАТЬ ВИДЕО</button><p id="vst" class="pgd" style="margin-top:12px;color:#f0bd4a"></p>';
     pg.hidden = false; pg.scrollTop = 0;
     pg.querySelectorAll(".mdl").forEach(function (b) {
-      b.onclick = function () { sel = b.dataset.k; pg.querySelectorAll(".mdl").forEach(function (x) { x.classList.toggle("on", x === b); }); };
+      b.onclick = function () { sel = b.dataset.k; pg.querySelectorAll(".mdl").forEach(function (x) { x.classList.toggle("on", x === b);x.setAttribute("aria-pressed",String(x===b)); }); };
     });
     $("#vph").onchange = function () { file = this.files[0] || null; $("#vfn").textContent = file ? "Фото выбрано ✓" : "＋ Выбрать фото"; };
     $("#vgo").onclick = go;
+    if(window.__previewSafe){$("#vgo").disabled=true;$("#vst").textContent="Тестовая версия: генерация отключена, списаний нет.";}
   }
 
   async function go() {

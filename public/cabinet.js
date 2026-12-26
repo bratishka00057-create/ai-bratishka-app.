@@ -57,16 +57,12 @@
 
   new MutationObserver(function () {
     if (pg.innerHTML.indexOf('id="bal"') >= 0 && !pg.querySelector("#supbtn")) {
-      var c = document.createElement("div");
-      c.className = "card";
-      c.innerHTML = '<b>Техническая поддержка</b><span class="pgd">Что-то не работает или есть вопрос? Напиши нам, переписка сохраняется здесь.</span><div class="row2"><button class="pb main" id="supbtn">Открыть диалог</button></div>';
-      var bc = document.createElement("div");
-      bc.className = "card";
-      bc.innerHTML = '<b>Пополнить баланс</b><span class="pgd">Фото 30 ₽, видео 170 ₽. Любая сумма, оплата в чате с ботом.</span><div class="row2"><button class="pb main" id="buybtn">Пополнить баланс</button></div>';
-      pg.insertBefore(bc, pg.querySelector(".lf"));
-      pg.insertBefore(c, pg.querySelector(".lf"));
-      $("#buybtn").onclick = function () { var u = "https://t.me/AI_Bratishka_AI_bot?start=buy"; if (tg && tg.openTelegramLink) tg.openTelegramLink(u); else window.open(u); };
-      $("#supbtn").onclick = open;
+      var c=document.createElement("div");c.className="profile-support";
+      c.innerHTML='<h2 class="section-title">Помощь</h2><button class="menu-row" id="supbtn"><span class="menu-icon">?</span><span><b>Техническая поддержка</b><small>Вопросы, проблемы и возвраты</small></span><span class="chevron">›</span></button>';
+      pg.insertBefore(c,pg.querySelector(".lf"));
+      var buy=pg.querySelector("#buybtn");
+      if(buy)buy.onclick=function(){if(window.__previewSafe)return;var u="https://t.me/AI_Bratishka_AI_bot?start=buy";if(tg&&tg.openTelegramLink)tg.openTelegramLink(u);else window.open(u,"_blank","noopener");};
+      c.querySelector("#supbtn").onclick=function(){if(!tg||!tg.initData||window.__previewSafe){m.hidden=false;$("#sct").textContent="Диалог доступен в рабочем Telegram-боте. Можно написать на указанную ниже почту.";$("#sut").disabled=true;$("#suo").disabled=true;return;}open();};
     }
   }).observe(pg, { childList: true });
 })();

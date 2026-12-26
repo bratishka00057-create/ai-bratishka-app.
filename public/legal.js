@@ -24,7 +24,7 @@
       if (pg.innerHTML.indexOf('id="bal"') >= 0 && !pg.querySelector(".lf")) {
         var f = document.createElement("div");
         f.className = "lf";
-        f.innerHTML = DOC.map(function (d) { return '<button data-d="' + d[0] + '">' + d[1] + "</button>"; }).join(" · ");
+        f.innerHTML = '<h2 class="section-title">Документы</h2><div class="legal-list">' + DOC.map(function (d) { return '<button class="menu-row" data-d="' + d[0] + '"><span class="menu-icon">≡</span><span>' + d[1] + '</span><span class="chevron">›</span></button>'; }).join("") + "</div>";
         f.addEventListener("click", function (e) { var b = e.target.closest("button"); if (b) openDoc(b.dataset.d); });
         pg.appendChild(f);
       }
