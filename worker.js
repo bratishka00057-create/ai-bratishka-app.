@@ -116,6 +116,8 @@ function requestId(request) {
 function slotMessage(slot) {
   if(slot.reason==="budget_config"||slot.reason==="budget_pause")return "Генерация временно приостановлена. Деньги и бесплатная попытка не списаны.";
   if(slot.reason==="budget_cap")return "Достигнут лимит генераций студии. Деньги и бесплатная попытка не списаны.";
+  if (slot.reason === "free_user_cap") return "На сегодня лимит бесплатных запусков исчерпан. Оставшиеся попытки сохраняются до следующего дня (00:00 UTC). Деньги не списаны.";
+  if (slot.reason === "free_attempt_cap") return "Сегодня достигнут общий лимит бесплатных запусков студии. Попробуй завтра (00:00 UTC). Попытка и деньги сохранены.";
   if (slot.reason === "free_empty") return "Бесплатная попытка уже использована. Обнови баланс и выбери условия заново. Деньги не списаны.";
   if (slot.reason === "queue_full") return "Очередь заполнена. Попробуй позже. Деньги не списаны.";
   if (slot.reason === "rate") return "Лимит запросов достигнут. Попробуй позже.";
@@ -175,7 +177,7 @@ async function handleUpdate(update, env, origin) {
     return say(env,chatId,"Очередь генераций: "+jobs.length+" / "+QUEUE_RULES.maxPending+"\nПодготовка: "+counts.preparing+"\nВ очереди: "+counts.queued+"\nЗапуск: "+counts.starting+"\nВ работе: "+counts.running+"\nТребуют проверки: "+counts.uncertain,origin);
   }
 
-  if (isAdmin(env, uid) && text.startsWith("/grant")) {
+  if (isAdmin(env, uid) && m.chat.type==="private" && m.from && m.chat.id===m.from.id && !m.from.is_bot && text.startsWith("/grant")) {
     const gm = text.match(/^\/grant\s+(\d+)\s+(\d+)/);
     if (!gm) return say(env, chatId, "Формат: /grant ID сумма_в_рублях", origin);
     const amount=Number(gm[2]);
@@ -192,7 +194,7 @@ async function handleUpdate(update, env, origin) {
   if (/^\/start\s+buy/.test(text) || text.startsWith("/buy")) return sendPacks(env, chatId);
 
   if (text.startsWith("/start")) {
-    if (m.chat.type !== "private" || !m.from || m.from.is_bot) return;
+    if (m.chat.type !== "private" || !m.from || m.from.is_bot || !Number.isSafeInteger(m.from.id) || m.from.id<=0 || m.chat.id!==m.from.id) return;
     await applyReferral(env, uid, text);
     const {user} = await getUser(env,uid);
     return say(env, chatId,
@@ -201,7 +203,7 @@ async function handleUpdate(update, env, origin) {
   }
 
   if (text.startsWith("/invite")) {
-    if (m.chat.type !== "private" || !m.from || m.from.is_bot) return;
+    if (m.chat.type !== "private" || !m.from || m.from.is_bot || !Number.isSafeInteger(m.from.id) || m.from.id<=0 || m.chat.id!==m.from.id) return;
     await getUser(env,uid);
     return say(env, chatId,
       "Твоя ссылка для друзей:\nhttps://t.me/" + BOT_USERNAME + "?start=ref_" + uid + "\n\n" +
@@ -471,8 +473,8 @@ async function meApi(request, env) {
   const link = "https://t.me/" + BOT_USERNAME + "?start=ref_" + uid;
     if (isAdmin(env, uid)) return Response.json({ admin: true, free: 0, bal: 0, refs: 0, link, prices: { photo: PHOTO_PRICES, video: PRICE_VIDEO } });
   if (!env.LIMITS) return Response.json({ error: "config" }, { status: 503 });
-  const { user } = await getUser(env, uid);
-    return Response.json({ free: user.free, bal: user.bal, refs: user.refs || 0, pending_refs: user.pendingRefs || 0, ref_max: REF_MAX, link, price_photo: PRICE_PHOTO, price_video: PRICE_VIDEO, prices: { photo: PHOTO_PRICES, video: PRICE_VIDEO } });
+  const { user,freeAttemptsToday,freeAttemptsLimit } = await getUser(env, uid);
+    return Response.json({ free: user.free, free_attempts_today:freeAttemptsToday, free_attempts_limit:freeAttemptsLimit, bal: user.bal, refs: user.refs || 0, pending_refs: user.pendingRefs || 0, ref_max: REF_MAX, link, price_photo: PRICE_PHOTO, price_video: PRICE_VIDEO, prices: { photo: PHOTO_PRICES, video: PRICE_VIDEO } });
 }
 
 async function consentApi(request, env) {
@@ -489,9 +491,10 @@ async function verifyTelegram(initData, botToken) {
   if (!botToken || !initData || initData.length > 10000) return null;
   try {
     const p = new URLSearchParams(initData);
+    if(new Set(p.keys()).size!==[...p.keys()].length)return null;
     const hash = p.get("hash");
     const authDate = Number(p.get("auth_date"));
-    if (!hash || !/^[a-f0-9]{64}$/i.test(hash) || !Number.isFinite(authDate)) return null;
+    if (!hash || !/^[a-f0-9]{64}$/i.test(hash) || !Number.isSafeInteger(authDate)) return null;
     const now = Math.floor(Date.now() / 1000);
     if (authDate > now + 60 || now - authDate > 86400) return null;
     p.delete("hash");
@@ -508,7 +511,7 @@ async function verifyTelegram(initData, botToken) {
     for (let i = 0; i < 64; i++) diff |= hex.charCodeAt(i) ^ hash.toLowerCase().charCodeAt(i);
     if (diff !== 0) return null;
     const user = JSON.parse(p.get("user") || "{}");
-    return user.id ? String(user.id) : null;
+    return Number.isSafeInteger(user.id)&&user.id>0&&user.is_bot!==true?String(user.id):null;
   } catch {
     return null;
   }

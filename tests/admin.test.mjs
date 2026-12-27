@@ -69,3 +69,16 @@ test("admin API denies guest, forged auth, non-admin and Preview, and exposes on
   env.PREVIEW_MODE="0";delete env.ADMIN_ID;assert.equal((await req(auth(17))).status,403);
  }finally{globalThis.fetch=old;}
 });
+
+test("Telegram signed identity rejects duplicate fields, bots and invalid numeric IDs",async()=>{
+ const d=setup(),env={BOT_TOKEN:token,ADMIN_ID:"17",PREVIEW_MODE:"0",LEDGER:{idFromName:()=>1,get:()=>({fetch:(url,opt)=>d.fetch(new Request(url,opt))})}};
+ function signed(user,duplicate=false){
+  const p=new URLSearchParams({auth_date:String(Math.floor(Date.now()/1000)),user:JSON.stringify(user)});
+  if(duplicate)p.append("user",JSON.stringify(user));
+  const check=[...p.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>k+"="+v).join("\n");
+  p.set("hash",hmac(hmac("WebAppData",token),check).toString("hex"));return p.toString();
+ }
+ const req=data=>worker.fetch(new Request("https://mock.invalid/api/admin/status",{headers:{"X-Telegram-Init-Data":data}}),env,{});
+ for(const v of [signed({id:17,is_bot:true}),signed({id:"17"}),signed({id:-17}),signed({id:17},true)])assert.equal((await req(v)).status,401);
+ const r=await req(signed({id:17}));assert.equal(r.status,200);assert.equal((await r.json()).antiAbuse.freeAttemptsLimit,75);
+});

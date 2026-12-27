@@ -95,3 +95,65 @@ test("free quote cannot debit rubles after credit used, premium quality and vide
   assert.equal((await reserve(d,4,{uid:"2",media:"video",price:170,now:now+6000})).job.kind,"paid");
   assert.equal((await d.run("user",{uid:"2"})).user.free,1);
 });
+
+test("failed free requests restore credits but cannot replenish per-account attempt budget",async()=>{
+  const d=setup();
+  for(let n=1;n<=5;n++){
+    const t=now+n*6000;
+    assert.equal((await reserve(d,n,{now:t})).job.kind,"free");
+    await Promise.all([d.run("settle",{id:id(n),status:"failed",now:t}),d.run("settle",{id:id(n),status:"failed",now:t})]);
+  }
+  await d.run("credit",{uid:"1",key:"pay:abuse",amount:100,now:now+40_000});
+  const blocked=await Promise.all(Array.from({length:20},(_,i)=>reserve(d,100+i,{now:now+40_000})));
+  assert(blocked.every(x=>x.reason==="free_user_cap"));
+  const user=(await d.run("user",{uid:"1"})).user;
+  assert.equal(user.free,1);assert.equal(user.bal,100);
+  const a=await d.run("admin:status",{now:now+40_000});
+  assert.equal(a.freeUsedToday,0);assert.equal(a.antiAbuse.freeAttempts,5);assert.equal(a.antiAbuse.freeBlockedAccounts,1);
+  // A different account and paid premium quality remain eligible.
+  assert.equal((await reserve(d,201,{uid:"2",now:now+40_000})).job.kind,"free");
+  assert.equal((await reserve(d,202,{price:36,now:now+40_000})).job.kind,"paid");
+  assert.equal((await reserve(d,203,{now:now+86400_000})).job.kind,"free");
+});
+test("multi-account free failure churn hits global hard cap with preserved credit",async()=>{
+ const d=setup();
+ for(let n=1;n<=75;n++){
+   const a=await reserve(d,n,{uid:String(n+1000)});assert(a.ok);
+   await d.run("settle",{id:id(n),status:"failed",now});
+ }
+ const out=await Promise.all(Array.from({length:20},(_,i)=>reserve(d,100+i,{uid:String(i+2000)})));
+ assert(out.every(x=>x.reason==="free_attempt_cap"));
+ const a=await d.run("admin:status",{now});
+ assert.equal(a.freeUsedToday,0);assert.equal(a.antiAbuse.freeAttempts,75);assert.equal(a.antiAbuse.freeBlockedAccounts,20);
+ assert.equal((await d.run("user",{uid:"2000"})).user.free,1);
+ assert.equal((await reserve(d,300,{uid:"2000",now:now+86400_000})).job.kind,"free");
+});
+test("referral bursts are measured once, not automatically treated as fraud",async()=>{
+ const d=setup();
+ await d.run("user",{uid:"1",now});
+ const replies=await Promise.all(Array.from({length:25},(_,i)=>d.run("referral",{uid:String(100+i),inviter:"1",now})));
+ assert(replies.every(x=>x.ok));
+ await Promise.all(Array.from({length:10},()=>d.run("referral",{uid:"100",inviter:"1",now})));
+ const a=await d.run("admin:status",{now});
+ assert.equal(a.antiAbuse.referralLinks,25);assert.equal(a.antiAbuse.referralBurstInviters,1);
+ const u=(await d.run("user",{uid:"1"})).user;assert.equal(u.pendingRefs,25);assert.equal(u.free,1);
+ const a2=await d.run("admin:status",{now:now+86400_000});assert.equal(a2.antiAbuse.referralLinks,0);
+});
+test("independent referral settlement marker blocks stale referrer replay and admin work cannot award",async()=>{
+ const d=setup();
+ await d.run("user",{uid:"1",now});
+ await d.run("referral",{uid:"2",inviter:"1",now});
+ await reserve(d,1,{uid:"2",admin:true});await start(d,1,"2");
+ assert.equal((await d.run("settle",{id:id(1),status:"succeeded",now:now+10_000})).awardedTo,undefined);
+ await reserve(d,2,{uid:"2",now:now+20_000});await start(d,2,"2","photo",now+21_000);
+ assert.equal((await d.run("settle",{id:id(2),status:"succeeded",now:now+22_000})).awardedTo,"1");
+ const stale=(await d.run("user",{uid:"2"})).user;stale.referrer="1";stale.free=1;await d.storage.put("user:2",stale);
+ await reserve(d,3,{uid:"2",now:now+30_000});await start(d,3,"2","photo",now+31_000);
+ assert.equal((await d.run("settle",{id:id(3),status:"succeeded",now:now+32_000})).awardedTo,undefined);
+ assert.equal((await d.run("user",{uid:"1"})).user.free,2);
+});
+test("existing same-day free activity is conservatively included when protection rolls out",async()=>{
+ const d=setup();await d.storage.put("free:2026-12-26",49);
+ const r=await reserve(d,1);assert(r.ok);
+ const a=await d.run("admin:status",{now});assert.equal(a.antiAbuse.freeAttempts,50);assert.equal(a.freeUsedToday,50);
+});

@@ -2,7 +2,7 @@ import {supportCommand} from "./support.js";
 import {budgetConfig,budgetStatus,budgetClosed,allocateBudget,latchBudget,claimAlert,finishAlert,alertStatus} from "./budget.js";
 import {mediaCommand} from "./media.js";
 // One globally coordinated Durable Object for monetary state. No KV read-modify-write.
-export const BONUS_RULES = Object.freeze({ start: 1, perFriend: 1, maxFriends: 10, dailyFree: 50 });
+export const BONUS_RULES = Object.freeze({ start: 1, perFriend: 1, maxFriends: 10, dailyFree: 50, freeAttemptsPerUser: 5, freeAttemptsDaily: 75, referralBurstThreshold: 10 });
 export const QUEUE_RULES = Object.freeze({ maxPending:100, defaultConcurrent:3, maxConcurrent:5, maxAttempts:4, prepareMs:5*60_000, queueMs:30*60_000, startMs:2*60_000, runningMs:60*60_000 });
 const nonterminal = j => ["preparing","queued","starting","running","uncertain"].includes(j.status);
 const inFlight = j => ["starting","running","uncertain"].includes(j.status);
@@ -14,6 +14,29 @@ async function bumpMetrics(tx,day,now,delta){
   const dailyKey=metricsKey+":"+day,daily=await tx.get(dailyKey)||blankMetrics();
   for(const [k,v] of Object.entries(delta)){if(!ADMIN_METRICS.includes(k)||!Number.isSafeInteger(v)||v<0)throw Error("metrics");total[k]+=v;daily[k]+=v;}
   await tx.put(metricsKey,total);await tx.put(dailyKey,daily);
+}
+
+// A separate daily attempt budget is never refunded. It protects the studio
+// without expiring or consuming the customer's unused free credits.
+const abuseDayKey=day=>"abuse:v1:day:"+day;
+const abuseUserKey=uid=>"abuse:v1:free:"+uid;
+const abuseRefKey=uid=>"abuse:v1:ref:"+uid;
+async function dayCount(tx,key,day){const record=await tx.get(key);return record?.day===day?record.count:0;}
+const emptyAbuse=()=>({freeAttempts:0,freeBlockedAccounts:0,referralLinks:0,referralBurstInviters:0});
+async function abuseDay(tx,day,existingFree=0){
+  const stored=await tx.get(abuseDayKey(day));
+  return {...emptyAbuse(),...stored,freeAttempts:Math.max(existingFree,stored?.freeAttempts||0)};
+}
+async function bumpAbuse(tx,day,key,delta=1,existingFree=0){
+  const a=await abuseDay(tx,day,existingFree);a[key]+=delta;await tx.put(abuseDayKey(day),a);
+}
+async function freeBlocked(tx,day,uid,existingFree){
+  const key="abuse:v1:blocked:"+uid;
+  if(await tx.get(key)!==day){await tx.put(key,day);await bumpAbuse(tx,day,"freeBlockedAccounts",1,existingFree);}
+}
+async function abuseStatus(tx,day,used){
+  const stats=await abuseDay(tx,day,used);
+  return {...stats,freeAttemptsLimit:BONUS_RULES.freeAttemptsDaily,freeAttemptsPerUser:BONUS_RULES.freeAttemptsPerUser,referralBurstThreshold:BONUS_RULES.referralBurstThreshold};
 }
 
 export class GenerationLedger {
@@ -62,7 +85,8 @@ export class GenerationLedger {
         for(const j of rows.values())if(Object.hasOwn(queue,j.status))queue[j.status]++;
         const total=await tx.get(metricsKey);
         const daily=await tx.get(metricsKey+":"+day);
-        return {day,timezone:"UTC",asOf:now,since:total?.since??null,total:total||blankMetrics(),daily:daily||blankMetrics(),queue,acceptedToday:Number(await tx.get("daily:"+day)||0),freeUsedToday:Number(await tx.get("free:"+day)||0),dailyLimit:100,freeDailyLimit:BONUS_RULES.dailyFree,pendingLimit:QUEUE_RULES.maxPending,archiveBytes:Number(await tx.get("cloud-total")||0),scheduler:await tx.get("admin:scheduler:v1")||null,budget:await budgetStatus(tx,this.env,day),alert:await alertStatus(tx)};
+        const freeUsed=Number(await tx.get("free:"+day)||0);
+        return {day,timezone:"UTC",asOf:now,since:total?.since??null,total:total||blankMetrics(),daily:daily||blankMetrics(),queue,acceptedToday:Number(await tx.get("daily:"+day)||0),freeUsedToday:freeUsed,antiAbuse:await abuseStatus(tx,day,freeUsed),dailyLimit:100,freeDailyLimit:BONUS_RULES.dailyFree,pendingLimit:QUEUE_RULES.maxPending,archiveBytes:Number(await tx.get("cloud-total")||0),scheduler:await tx.get("admin:scheduler:v1")||null,budget:await budgetStatus(tx,this.env,day),alert:await alertStatus(tx)};
       }
       const userKey = uid => "user:" + uid;
       const defaults = () => ({ free: BONUS_RULES.start, bal: 0, refs: 0, pendingRefs: 0 });
@@ -97,7 +121,10 @@ export class GenerationLedger {
         await putJob(j);
         return {...j,payload};
       }
-      if (cmd === "user") return readUser(a.uid, a.seed);
+      if (cmd === "user") {
+        const result=await readUser(a.uid,a.seed);
+        return {...result,freeAttemptsToday:await dayCount(tx,abuseUserKey(a.uid),day),freeAttemptsLimit:BONUS_RULES.freeAttemptsPerUser};
+      }
       if (cmd === "credit") {
         if (!Number.isSafeInteger(a.amount) || a.amount <= 0 || !a.key) throw Error("credit");
         const {user} = await readUser(a.uid, a.seed);
@@ -111,7 +138,7 @@ export class GenerationLedger {
       if (cmd === "referral") {
         const uid = String(a.uid), inviterId = String(a.inviter);
         const { isNew, user } = await readUser(uid, a.seed);
-        if (!isNew || !validUid(inviterId) || uid === inviterId) return {ok:false};
+        if (!isNew || !validUid(inviterId) || uid === inviterId || uid===String(this.env?.ADMIN_ID||"") || await tx.get("referral:resolved:v1:"+uid)) return {ok:false};
         const inviter = await tx.get(userKey(inviterId)) || (a.inviterSeed ? (await readUser(inviterId, a.inviterSeed)).user : null);
         if (!inviter || inviter.refs >= BONUS_RULES.maxFriends) return {ok:false};
         // Link once at first registration, credit only after first successful generation.
@@ -119,6 +146,10 @@ export class GenerationLedger {
         inviter.pendingRefs = (inviter.pendingRefs || 0) + 1;
         await save(uid, user);
         await save(inviterId, inviter);
+        await bumpAbuse(tx,day,"referralLinks",1,Number(await tx.get("free:"+day)||0));
+        const refKey=abuseRefKey(inviterId),refCount=await dayCount(tx,refKey,day)+1;
+        await tx.put(refKey,{day,count:refCount});
+        if(refCount===BONUS_RULES.referralBurstThreshold)await bumpAbuse(tx,day,"referralBurstInviters");
         return {ok:true,pending:true};
       }
       if (cmd === "reserve") {
@@ -136,9 +167,14 @@ export class GenerationLedger {
         if((await tx.list({prefix:"pending:",limit:QUEUE_RULES.maxPending})).size>=QUEUE_RULES.maxPending)return {ok:false,reason:"queue_full"};
         let kind = "paid", cost = a.price;
         const freeKey = "free:" + day, used = Number(await tx.get(freeKey)||0);
+        let userFreeAttempts=0;
         if (a.admin) {kind="admin";cost=0;}
         else if (a.media==="photo" && a.price===30 && user.free>0) {
           // A quoted free attempt must never silently become a paid one.
+          userFreeAttempts=await dayCount(tx,abuseUserKey(a.uid),day);
+          const stats=await abuseDay(tx,day,used);
+          if(userFreeAttempts>=BONUS_RULES.freeAttemptsPerUser){await freeBlocked(tx,day,a.uid,used);return {ok:false,reason:"free_user_cap"};}
+          if(stats.freeAttempts>=BONUS_RULES.freeAttemptsDaily){await freeBlocked(tx,day,a.uid,used);return {ok:false,reason:"free_attempt_cap"};}
           if (used >= BONUS_RULES.dailyFree) return {ok:false,reason:"cap"};
           kind="free";cost=0;user.free--;
         } else if (a.requireFree) return {ok:false,reason:"free_empty"};
@@ -146,7 +182,11 @@ export class GenerationLedger {
         else return {ok:false,reason:"none"};
         const allocation=await allocateBudget(tx,this.env,day,a.media,a.price);
         if(!allocation.ok)return allocation;
-        if(kind==="free")await tx.put(freeKey,used+1);
+        if(kind==="free"){
+          await bumpAbuse(tx,day,"freeAttempts",1,used);
+          await tx.put(abuseUserKey(a.uid),{day,count:userFreeAttempts+1});
+          await tx.put(freeKey,used+1);
+        }
         await save(a.uid,user);
         const job={id:a.id,uid:a.uid,kind,cost,media:a.media,day,status:"preparing",ts:now,budgetKopeks:allocation.amount,budgetPrice:a.price,budgetDay:allocation.day};
         await putJob(job);
@@ -196,12 +236,17 @@ export class GenerationLedger {
           await save(j.uid,user);
         }
         let awardedTo = null;
-        if (a.status === "succeeded" && user.referrer) {
+        if (a.status === "succeeded" && user.referrer && j.kind!=="admin") {
           const inviterId = user.referrer;
+          const resolvedKey="referral:resolved:v1:"+j.uid;
+          const alreadyResolved=await tx.get(resolvedKey);
+          // Independent one-time settlement record, even if a stale user record
+          // ever contains a previously consumed referral link.
+          await tx.put(resolvedKey,true);
           delete user.referrer;
           await save(j.uid,user);
           const inviter = await tx.get(userKey(inviterId));
-          if (inviter) {
+          if (inviter && inviterId!==j.uid && !alreadyResolved) {
             inviter.pendingRefs = Math.max(0,(inviter.pendingRefs || 0)-1);
             if (inviter.refs < BONUS_RULES.maxFriends) {
               inviter.refs++;
