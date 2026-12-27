@@ -1,3 +1,4 @@
+import {starsCommand} from "./stars.js";
 import {rateCommand} from "./security.js";
 import {runBackup,backupStatus,restoreIsolated,verifyIsolated,RECOVERY_FLAG} from "./backup.js";
 import {supportCommand} from "./support.js";
@@ -109,6 +110,7 @@ export class GenerationLedger {
         return { user: u, isNew: !seed };
       };
       const save = (uid, user) => tx.put(userKey(uid), user);
+      if(cmd.startsWith("stars:"))return starsCommand(tx,cmd,a,now,{readUser,save,bump:delta=>bumpMetrics(tx,day,now,delta)});
       const putJob = async j => {
         await tx.put("job:" + j.id, j);
         await tx.put("hist:" + j.uid + ":" + String(j.ts).padStart(15,"0") + ":" + j.id, j);
