@@ -74,7 +74,7 @@ function fixture(){
  const d=setup(),kv=new Map(),waits=[];
  const env={BOT_TOKEN:token,CYHUB_API_KEY:key,GENERATION_ENABLED:"1",PREVIEW_MODE:"0",LIMITS:{get:async k=>kv.get(k)||null},LEDGER:{idFromName:()=>1,get:()=>({fetch:(url,opt)=>d.fetch(new Request(url,opt))})}};
  const ctx={waitUntil:p=>waits.push(p)};
- function init(uid,free=0,bal=200){kv.set("usr:"+uid,JSON.stringify({free,bal,refs:0}));kv.set("cons:"+uid,"ok");}
+ function init(uid,free=0,bal=200){kv.set("usr:"+uid,JSON.stringify({free,bal,refs:0}));kv.set("cons:"+uid,JSON.stringify({v:"2026-12-08",ts:new Date().toISOString()}));}
  async function submit(uid,n,media="photo"){
   const f=new FormData();f.set("prompt","Synthetic");f.set("quality","1K");
   if(media==="video"){f.set("effect","alive");f.set("input_image_0",new Blob([new Uint8Array([255,216,255,217])],{type:"image/jpeg"}),"test.jpg");}

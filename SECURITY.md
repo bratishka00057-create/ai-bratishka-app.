@@ -1,0 +1,18 @@
+# Security hardening — isolated Preview
+
+Reviewed the Worker routes, Telegram signature/ownership checks, ledger, and web assets. Preview configuration remains disabled for real generation, payment, Telegram webhook, media storage and backups. No provider or Telegram credentials were used.
+
+## Changes
+- Browser responses carry CSP without inline/eval scripts, no-sniff, no-referrer, HTTPS HSTS and restricted permissions. First-party inline scripts have been extracted without changing their order. The Telegram SDK is allowed; frame ancestors allow Telegram's web origins and self. Inline CSS remains supported for the existing interface. The matching static assets _headers file covers direct Cloudflare asset delivery; Worker responses set headers themselves. API responses are private/no-store.
+- /setup is closed (403) even with the legacy key. Configure webhook/menu via authenticated administrative tooling before a future production rollout; no URL query secret. Review/rotate the old webhook secret if the URL was ever used or logged. Webhook signature and bounded JSON body are checked before processing.
+- Photo/video multipart bodies limited to 8 MiB including multipart overhead; sendfile limited to 11 MiB, individual photos 5 MiB (10 MiB for sendfile). Actual streamed byte length is checked independently of Content-Length. JPEG/PNG/WebP signature and MIME checked before file upload or credit reservation; this is format screening, not full decoding or malware scanning.
+- Transactional fixed UTC-minute admission counters (shared across photo/video): 12 upload requests per user / 240 global; sendfile 5 / 30; completed legacy provider artifact reads 8 / 80. Denied requests receive 429 and Retry-After. Counters are not billing quotas and do not replace the existing queue, spend, daily free-credit and referral limits. Fixed windows allow edge bursts around minute boundaries. A bounded provider result accepts only allowed image/video formats and at most 24 MB.
+- Consent writes require valid JSON and the current document version; non-owner generation requires the current server-side record. Frontend prompts again if the server rejects an outdated/missing record. This enforces the application flow, not legal compliance.
+- Explicit Preview fences for history, profile balance, consent and Telegram photo delivery (in addition to existing gates). Unknown API paths do not fall through to assets. No changes to main, live Telegram bot or production configuration.
+
+## Before public production launch
+- Verify actual Cloudflare account security (MFA, least-privilege tokens, secret rotation, audit logs, DDoS/WAF/rate limits available on the selected plan). Account settings were not audited.
+- Review public repository and full commit history for leaked credentials; rotate any potentially exposed secret independently of deletion. Review permission to publicly display all cover photos.
+- Verify CSP in real Telegram iOS/Android/web clients and live deployment headers; local Chromium executable was unavailable in the audit environment. Automated browser smoke test is included for a working Chromium environment.
+- Implement/verify server-side product/legal gates (retention/deletion, actual processor commitments, payments, consent text and applicable registration requirements). Test private test bot + real isolated Worker with separate credentials, then obtain explicit budget approval for controlled real provider tests.
+- Do not interpret local mock or browser tests as independent penetration testing, actual stress testing against production, or a guarantee against attacks. All changes remain in the Preview workflow.

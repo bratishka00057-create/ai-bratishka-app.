@@ -107,7 +107,7 @@
       }
       if (!s.ok) continue;
       var blob = await s.blob();
-      return json({ image: await b64(blob), left: a.left });
+      return json({ image: await b64(blob), type:blob.type, left: a.left });
     }
     return json({queued:true,message:"Запрос принят и может ещё выполняться. Проверь Историю чуть позже, не запускай повторно."},202);
   };

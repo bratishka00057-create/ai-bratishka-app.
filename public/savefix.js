@@ -7,9 +7,14 @@
     document.body.appendChild(d);
     setTimeout(function () { d.remove(); }, 3500);
   }
-  function saveToChat(blob) {
+  async function saveToChat(blob) {
+    var b=new Uint8Array(await blob.slice(0,12).arrayBuffer());
+    var eq=function(offset,seq){return seq.every(function(v,i){return b[offset+i]===v;});};
+    var type=eq(0,[255,216,255])?"image/jpeg":eq(0,[137,80,78,71,13,10,26,10])?"image/png":eq(0,[82,73,70,70])&&eq(8,[87,69,66,80])?"image/webp":"";
+    if(!type){toast("Неизвестный формат фотографии.");return;}
+    if(blob.type!==type)blob=blob.slice(0,blob.size,type);
     var fd = new FormData();
-    fd.append("file", blob, "result.jpg");
+    fd.append("file", blob, window.BrMedia.fileName(blob.type));
     toast("Отправляю в чат с ботом…");
     return fetch("/api/sendfile", { method: "POST", headers: { "X-Telegram-Init-Data": (tg && tg.initData) || "" }, body: fd })
       .then(function (r) { return r.json().catch(function () { return {}; }); })

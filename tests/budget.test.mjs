@@ -77,7 +77,7 @@ test("mock provider funds error pauses new work, owner alert sent once via sched
  const f=setup({PREVIEW_MODE:"0",GENERATION_ENABLED:"1",ADMIN_ALERTS_ENABLED:"1",ADMIN_ID:"17",BOT_TOKEN:token,CYHUB_API_KEY:key});
  const waits=[],ctx={waitUntil:p=>waits.push(p)},env=f.env;
  env.LEDGER={idFromName:()=>1,get:()=>({fetch:(url,opt)=>f.d.fetch(new Request(url,opt))})};
- env.LIMITS={get:async k=>k.startsWith("cons:")?"1":JSON.stringify({free:1,bal:0})};
+ env.LIMITS={get:async k=>k.startsWith("cons:")?JSON.stringify({v:"2026-12-08",ts:new Date().toISOString()}):JSON.stringify({free:1,bal:0})};
  let starts=0,alerts=0,old=globalThis.fetch;
  globalThis.fetch=async (url,opt)=>{
   const u=new URL(String(url));

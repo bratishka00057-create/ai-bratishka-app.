@@ -1,4 +1,5 @@
-import {archiveEnabled,archiveResult,deleteArchived,objectKey,mediaType} from "./media.js";
+import {secureResponse,SecurityError,boundedJson,boundedForm,checkedImage,validConsent,secretMatches,CONSENT_VERSION} from "./security.js";
+import {archiveEnabled,archiveResult,deleteArchived,objectKey,mediaType,boundedBody} from "./media.js";
 import { GenerationLedger, BONUS_RULES, QUEUE_RULES } from "./ledger.js";
 export { GenerationLedger };
 const BOT_USERNAME = "AI_Bratishka_AI_bot";
@@ -20,6 +21,24 @@ const MSG_CAP = "Дневной лимит бесплатных проб исч�
 
 export default {
   async fetch(request, env, ctx) {
+    try{return secureResponse(request,await routeRequest(request,env,ctx));}
+    catch(e){return secureResponse(request,Response.json({error:e instanceof SecurityError?e.message:"Сервис временно недоступен."},{status:e instanceof SecurityError?e.status:503}));}
+  },
+  async scheduled(event, env, ctx) {
+    if(env.PREVIEW_MODE!=="1"&&env.BACKUP_ENABLED==="1"&&env.LEDGER){
+      ctx.waitUntil(ledger(env,"backup:run").catch(()=>console.error("ledger backup unavailable")));
+    }
+    ctx.waitUntil((async()=>{
+      let completed=false;
+      try{await processJobs(env);completed=true;}catch(e){console.error("jobs error:",e.message);}
+      if(env.PREVIEW_MODE!=="1"&&env.GENERATION_ENABLED==="1"&&env.LEDGER&&env.CYHUB_API_KEY){
+        try{await ledger(env,"admin:heartbeat",{completed});}catch{console.error("scheduler heartbeat unavailable");}
+      }
+      try{await notifyOwner(env,completed);}catch{console.error("owner notification unavailable");}
+    })());
+  },
+};
+async function routeRequest(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
 
@@ -40,49 +59,24 @@ export default {
     if (request.method === "POST" && path === "/api/consent") return consentApi(request, env);
 
     if (path === "/setup") {
-      if (env.PREVIEW_MODE === "1") return new Response("Preview setup disabled", {status:403});
-      if (!env.WEBHOOK_SECRET || url.searchParams.get("key") !== env.WEBHOOK_SECRET) {
-        return new Response("Forbidden", { status: 403 });
-      }
-      const hook = await tg(env, "setWebhook", {
-        url: url.origin + "/webhook",
-        secret_token: env.WEBHOOK_SECRET,
-        allowed_updates: ["message", "callback_query", "pre_checkout_query"],
-      });
-      const menu = await tg(env, "setChatMenuButton", {
-        menu_button: { type: "web_app", text: "Студия", web_app: { url: url.origin } },
-      });
-      return Response.json({ hook, menu });
+      // Webhook configuration is an offline administrator operation, never a public URL.
+      return new Response("Setup disabled", {status:403});
     }
 
     if (path === "/webhook" && request.method === "POST") {
       if (env.PREVIEW_MODE === "1") return new Response("Preview webhook disabled", {status:403});
-      if (!env.WEBHOOK_SECRET || request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) {
+      if (!env.WEBHOOK_SECRET || !secretMatches(request.headers.get("X-Telegram-Bot-Api-Secret-Token"),env.WEBHOOK_SECRET)) {
         return new Response("Forbidden", { status: 403 });
       }
-      const update = await request.json();
-      ctx.waitUntil(handleUpdate(update, env, url.origin).catch((e) => console.error(e)));
+      const update = await boundedJson(request,256*1024);
+      ctx.waitUntil(handleUpdate(update, env, url.origin).catch(() => console.error("webhook processing failed")));
       return new Response("OK");
     }
 
+    if(path.startsWith("/api/")||path==="/webhook")return Response.json({error:"Not found"},{status:404});
     if (request.method === "GET") return env.ASSETS.fetch(request);
     return new Response("Not found", { status: 404 });
-  },
-
-  async scheduled(event, env, ctx) {
-    if(env.PREVIEW_MODE!=="1"&&env.BACKUP_ENABLED==="1"&&env.LEDGER){
-      ctx.waitUntil(ledger(env,"backup:run").catch(()=>console.error("ledger backup unavailable")));
-    }
-    ctx.waitUntil((async()=>{
-      let completed=false;
-      try{await processJobs(env);completed=true;}catch(e){console.error("jobs error:",e.message);}
-      if(env.PREVIEW_MODE!=="1"&&env.GENERATION_ENABLED==="1"&&env.LEDGER&&env.CYHUB_API_KEY){
-        try{await ledger(env,"admin:heartbeat",{completed});}catch{console.error("scheduler heartbeat unavailable");}
-      }
-      try{await notifyOwner(env,completed);}catch{console.error("owner notification unavailable");}
-    })());
-  },
-};
+}
 
 /* ---------- Пользователи, пробы, рефералы ---------- */
 const isAdmin = (env, uid) => env.ADMIN_ID && String(uid) === String(env.ADMIN_ID);
@@ -94,6 +88,10 @@ async function ledger(env, cmd, args = {}) {
   const r = await stub.fetch("https://ledger.internal/command", {method:"POST",body:JSON.stringify({cmd,...args})});
   if (!r.ok) throw new Error("ledger unavailable");
   return r.json();
+}
+async function apiLimit(env,uid,action){
+  const r=await ledger(env,"api:limit",{uid,action});
+  return r.ok?null:Response.json({error:"Слишком много запросов. Попробуй немного позже."},{status:429,headers:{"Retry-After":String(r.retryAfter)}});
 }
 async function seed(env,uid) {
   const raw=env.LIMITS && await env.LIMITS.get("usr:"+uid);
@@ -308,13 +306,14 @@ async function generateApi(request, env, ctx) {
   }
   const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
   if (!uid) return Response.json({ error: "Открой приложение заново через Telegram." }, { status: 401 });
-  if (env.LIMITS && !isAdmin(env, uid) && !(await env.LIMITS.get("cons:" + uid))) {
-    return Response.json({ error: "Сначала прими условия использования." }, { status: 403 });
+  if (!isAdmin(env, uid) && !(await validConsent(env,uid))) {
+    return Response.json({ error: "Сначала прими условия использования.",code:"consent_required" }, { status: 403 });
   }
 
+  const limited=await apiLimit(env,uid,"upload");if(limited)return limited;
   let slot = null;
   try {
-    const data = await request.formData();
+    const data = await boundedForm(request);
     const prompt = String(data.get("prompt") || "").trim();
     const width = Number(data.get("width") || 1024);
     const height = Number(data.get("height") || 1024);
@@ -323,11 +322,7 @@ async function generateApi(request, env, ctx) {
     const files = [];
     for (const key of ["input_image_0", "input_image_1"]) {
       const ph = data.get(key);
-      if (ph && typeof ph.arrayBuffer === "function" && ph.size > 0) {
-        if (ph.size > MAX_IMAGE) return Response.json({ error: "Фото слишком большое" }, { status: 413 });
-        if (!TYPES.includes(ph.type)) return Response.json({ error: "Поддерживаются JPG, PNG и WEBP" }, { status: 400 });
-        files.push(new Blob([await ph.arrayBuffer()], { type: ph.type }));
-      }
+      if (ph!==null) files.push(await checkedImage(ph,MAX_IMAGE));
     }
     const wantRatio = String(data.get("ratio") || "");
     const ratio = ["1:1", "3:4", "4:3", "2:3", "3:2", "4:5", "5:4", "9:16", "16:9"].includes(wantRatio) ? wantRatio : (width > height * 1.2 ? "4:3" : height > width * 1.2 ? "3:4" : "1:1");
@@ -348,7 +343,8 @@ async function generateApi(request, env, ctx) {
     wakeQueue(env,ctx);
     return Response.json({task:slot.job.id,status:"queued",left:slot.left});
   } catch (e) {
-    console.error("generate error:", e.message);
+    if(e instanceof SecurityError&&!slot)return Response.json({error:e.message},{status:e.status});
+    console.error("generate error");
     try{await noteProviderPause(env,e);}catch{console.error("budget pause unavailable");}
     const refunded=await refund(env,uid,slot);
     if(!slot||slot.ok&&!refunded)return Response.json({error:"Статус запроса уточняется. Проверь Историю, не запускай повторно."},{status:503});
@@ -406,13 +402,17 @@ async function taskApi(request, env) {
     return cloudResponse(env,m);
   }
   if(env.GENERATION_ENABLED!=="1")return mediaError(503,"Файл временно недоступен.");
+  const limited=await apiLimit(env,uid,"artifact");if(limited)return limited;
   const r=await cy(env,"/tasks/"+encodeURIComponent(j.remote),{signal:AbortSignal.timeout(15_000)});
   if(!r.ok) return Response.json({status:"succeeded",error:"Файл временно недоступен."});
   const t=await r.json(), art=t.result?.artifacts?.[0];
   if(!art) return Response.json({status:"succeeded",error:"Файл недоступен."});
   const f=await cy(env,"/tasks/"+encodeURIComponent(j.remote)+"/artifacts/"+encodeURIComponent(art.index),{signal:AbortSignal.timeout(15_000)});
   if(!f.ok) return Response.json({status:"succeeded",error:"Файл временно недоступен."});
-  return new Response(f.body,{headers:{"Content-Type":f.headers.get("Content-Type")||(j.media==="video"?"video/mp4":"image/jpeg"),"Cache-Control":"no-store"}});
+  const type=(f.headers.get("Content-Type")||"").split(";")[0].trim().toLowerCase();
+  if(!mediaType(j.media,type)){await f.body?.cancel();return mediaError(502,"Некорректный формат результата.");}
+  const bytes=await boundedBody(f,type);if(!bytes)return mediaError(502,"Некорректный файл результата.");
+  return new Response(bytes,{headers:{"Content-Type":type,"Cache-Control":"no-store"}});
 }
 const mediaError=(status,error)=>Response.json({error},{status,headers:{"Cache-Control":"private, no-store"}});
 async function cloudResponse(env,m){
@@ -440,7 +440,7 @@ async function mediaApi(request,env){
     if(m.state!=="ready")return mediaError(503,"Работа ещё сохраняется.");
     if(url.pathname==="/api/media"&&method==="GET")return cloudResponse(env,m);
     if(url.pathname==="/api/media/favorite"&&method==="POST"){
-      let body;try{body=await request.json();}catch{return mediaError(400,"Некорректный запрос.");}
+      let body;try{body=await boundedJson(request,1024);}catch(e){return mediaError(e instanceof SecurityError?e.status:400,"Некорректный запрос.");}
       if(typeof body?.favorite!=="boolean")return mediaError(400,"Некорректный запрос.");
       const item=await call("media:favorite",{id,uid,favorite:body.favorite});return item?Response.json({item},{headers:{"Cache-Control":"private, no-store"}}):mediaError(409,"Работа недоступна.");
     }
@@ -448,6 +448,7 @@ async function mediaApi(request,env){
   }catch{return mediaError(503,"Хранилище временно недоступно.");}
 }
 async function historyApi(request,env) {
+  if(env.PREVIEW_MODE==="1")return Response.json({error:"Preview disabled"},{status:503});
   const uid=await verifyTelegram(request.headers.get("X-Telegram-Init-Data"),env.BOT_TOKEN);
   if(!uid) return Response.json({error:"auth"},{status:401});
   if(!env.LEDGER) return Response.json({error:"config"},{status:503});
@@ -471,6 +472,7 @@ async function adminStatusApi(request,env){
   }catch{return reply({error:"unavailable"},503);}
 }
 async function meApi(request, env) {
+  if(env.PREVIEW_MODE==="1")return Response.json({error:"Preview disabled"},{status:503});
   const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
   if (!uid) return Response.json({ error: "auth" }, { status: 401 });
   const link = "https://t.me/" + BOT_USERNAME + "?start=ref_" + uid;
@@ -481,11 +483,12 @@ async function meApi(request, env) {
 }
 
 async function consentApi(request, env) {
+  if(env.PREVIEW_MODE==="1")return Response.json({error:"Preview disabled"},{status:503});
   const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
   if (!uid) return Response.json({ error: "auth" }, { status: 401 });
   if (!env.LIMITS) return Response.json({ error: "config" }, { status: 503 });
-  let v = "";
-  try { v = String((await request.json()).v || ""); } catch (e) {}
+  const {v}=await boundedJson(request,1024);
+  if(v!==CONSENT_VERSION)return Response.json({error:"Открой актуальные условия использования."},{status:400});
   await env.LIMITS.put("cons:" + uid, JSON.stringify({ v, ts: new Date().toISOString() }));
   return Response.json({ ok: true });
 }
@@ -546,26 +549,29 @@ async function videoApi(request,env,ctx) {
   if(!env.BOT_TOKEN || !env.CYHUB_API_KEY || !env.LIMITS) return Response.json({error:"Видео ещё не настроено"},{status:503});
   const uid=await verifyTelegram(request.headers.get("X-Telegram-Init-Data"),env.BOT_TOKEN);
   if(!uid) return Response.json({error:"Открой приложение через Telegram."},{status:401});
-  if(!isAdmin(env,uid)&&!(await env.LIMITS.get("cons:"+uid))) return Response.json({error:"Сначала прими условия использования."},{status:403});
+  if(!isAdmin(env,uid)&&!(await validConsent(env,uid))) return Response.json({error:"Сначала прими условия использования.",code:"consent_required"},{status:403});
   if(Number(request.headers.get("Content-Length")||0)>8*1024*1024) return Response.json({error:"Запрос слишком большой"},{status:413});
+  const limited=await apiLimit(env,uid,"upload");if(limited)return limited;
   let slot;
   try {
-    const data=await request.formData();
+    const data=await boundedForm(request);
     const effect=String(data.get("effect")||""),prompt=Object.hasOwn(VIDEO_PROMPTS,effect)?VIDEO_PROMPTS[effect]:null,photo=data.get("input_image_0");
     if(!prompt||!photo||typeof photo.arrayBuffer!=="function"||photo.size<1||photo.size>MAX_IMAGE||!TYPES.includes(photo.type)) return Response.json({error:"Выбери эффект и загрузи JPG, PNG или WEBP."},{status:400});
+    const checked=await checkedImage(photo,MAX_IMAGE);
     slot=await takeSlot(env,uid,PRICE_VIDEO,"video",requestId(request));
     if(!slot.ok){
       if(slot.reason==="duplicate"&&slot.job)return Response.json({ok:true,task:slot.job.id,status:slot.job.status});
       return Response.json({error:slotMessage(slot)},{status:["budget_config","budget_pause","config"].includes(slot.reason)?503:429});
     }
-    const url=await uploadFile(env,new Blob([await photo.arrayBuffer()],{type:photo.type}));
+    const url=await uploadFile(env,checked);
     const payload={model:"kling_pro",settings:{model_version:"v4.0-flash",prompt,start_frame:[url],length:5,quality:"720p"}};
     const queued=await ledger(env,"enqueue",{id:slot.job.id,uid,payload});
     if(queued?.status!=="queued")throw Error("enqueue failed");
     wakeQueue(env,ctx);
     return Response.json({ok:true,task:slot.job.id,status:"queued"});
   } catch(e) {
-    console.error("video error:",e.message);
+    if(e instanceof SecurityError&&!slot)return Response.json({error:e.message},{status:e.status});
+    console.error("video error");
     try{await noteProviderPause(env,e);}catch{console.error("budget pause unavailable");}
     const refunded=await refund(env,uid,slot);
     return Response.json({error:!slot||slot.ok&&!refunded?"Статус запроса уточняется. Проверь Историю, не запускай повторно.":"Не удалось подготовить видео. Проверь историю и баланс."},{status:503});
@@ -712,16 +718,16 @@ async function handlePayment(m,env,origin) {
 
 /* ---------- Сохранение результата в чат ---------- */
 async function sendFileApi(request, env) {
+  if(env.PREVIEW_MODE==="1")return Response.json({error:"Preview disabled"},{status:503});
   const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
   if (!uid) return Response.json({ error: "Открой приложение заново через Telegram." }, { status: 401 });
-  let f = null;
-  try { f = (await request.formData()).get("file"); } catch (e) {}
-  if (!f || typeof f.arrayBuffer !== "function" || !f.size || f.size > 10 * 1024 * 1024) return Response.json({ error: "Файл не получен" }, { status: 400 });
+  const limited=await apiLimit(env,uid,"sendfile");if(limited)return limited;
+  const f=await checkedImage((await boundedForm(request,11*1024*1024)).get("file"),10*1024*1024);
   const out = new FormData();
   out.append("chat_id", String(uid));
-  out.append("photo", f, "AI-Bratishka.jpg");
+  out.append("photo", f, "AI-Bratishka."+({"image/jpeg":"jpg","image/png":"png","image/webp":"webp"}[f.type]));
   out.append("caption", "✨ Твоя работа из AI Bratishka. Нажми на фото и выбери «Сохранить».");
-  const r = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/sendPhoto", { method: "POST", body: out });
+  const r = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/sendPhoto", { method: "POST", body: out,signal:AbortSignal.timeout(15000) });
   const j = await r.json().catch(() => ({}));
   return j.ok ? Response.json({ ok: true }) : Response.json({ error: "Telegram не принял файл" }, { status: 502 });
 }

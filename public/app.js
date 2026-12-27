@@ -96,7 +96,7 @@
           if (!a.image) return;
           var b = atob(a.image), u8 = new Uint8Array(b.length);
           for (var i = 0; i < b.length; i++) u8[i] = b.charCodeAt(i);
-          put({ id: Date.now(), prompt: pr, tpl: tpl, media:"photo", blob: new Blob([u8], { type: "image/png" }) }).catch(function(){});
+          put({ id: Date.now(), prompt: pr, tpl: tpl, media:"photo", blob: new Blob([u8], { type: M.validType(a.type,"photo")?a.type:"image/png" }) }).catch(function(){});
           if (a.left != null) left.textContent = "Осталось: " + a.left;
         }).catch(function () {});
       }

@@ -1,3 +1,4 @@
+import {rateCommand} from "./security.js";
 import {runBackup,backupStatus,restoreIsolated,verifyIsolated,RECOVERY_FLAG} from "./backup.js";
 import {supportCommand} from "./support.js";
 import {budgetConfig,budgetStatus,budgetClosed,allocateBudget,latchBudget,claimAlert,finishAlert,alertStatus} from "./budget.js";
@@ -64,6 +65,7 @@ export class GenerationLedger {
       return [...(await this.storage.list({ prefix: "hist:" + a.uid + ":", reverse: true, limit: 50 })).values()];
     }
     return this.storage.transaction(async tx => {
+      if(cmd==="api:limit")return rateCommand(tx,a,now);
       if(cmd.startsWith("support:"))return supportCommand(tx,cmd,a,now);
       if(cmd==="admin:recheck"){
         if(!/^[A-Za-z0-9-]{16,80}$/.test(a.id||""))return {error:"id"};

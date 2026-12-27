@@ -57,6 +57,14 @@
       cm.hidden = false;
       return Promise.resolve(new Response(JSON.stringify({ error: "Подтверди условия и нажми «Создать» ещё раз." }), { status: 400, headers: { "Content-Type": "application/json" } }));
     }
-    return f2.apply(this, arguments);
+    var result=f2.apply(this, arguments);
+    if(u==="/api/generate"||u==="/api/video")return result.then(async function(r){
+      if(r.status===403){try{var b=await r.clone().json();if(b.code==="consent_required"){
+        try{localStorage.removeItem("brat_cons");}catch(e){}
+        cm.hidden=false;
+      }}catch(e){}}
+      return r;
+    });
+    return result;
   };
 })();
