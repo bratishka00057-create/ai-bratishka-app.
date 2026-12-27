@@ -6,6 +6,7 @@
   var st = document.createElement("style");
   st.textContent = ".balbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 16px 0;padding:12px 14px;border:1px solid rgba(240,189,74,.4);border-radius:18px;background:#0d0b08;font-size:14px}.balbar b{color:#f0bd4a}" +
     ".balbar button,.short button{flex:none;padding:8px 14px;border-radius:99px;background:rgba(240,189,74,.15);border:1px solid rgba(240,189,74,.5);color:#f0bd4a;font-weight:700;font-size:13px}" +
+    ".balbar .balinfo{min-width:0;flex:1;display:grid;gap:4px;text-align:left;line-height:1.35}.balbar .balname{font-size:12px;color:#d0ba93}.balbar .balsum{display:block;color:#f5d485;font-size:23px;font-weight:800;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.balbar .balfree{font-size:12px;color:#e5d6b7}.balbar button{min-height:44px;white-space:nowrap}.balbar button:disabled{opacity:.55;cursor:not-allowed}.balbar .balnote{font-size:11px;color:#b6a58b}.balbar [hidden]{display:none!important}@media(max-width:350px){.balbar{padding:10px;gap:6px}.balbar button{padding:7px 10px;font-size:12px}}"+
     ".qbox{margin-top:16px}.qbox .lb{font-size:13px;color:#9d9584;margin-bottom:8px}.qseg{display:flex;gap:8px}" +
     ".qseg button{flex:1;padding:10px 6px;border-radius:14px;border:1px solid rgba(240,189,74,.3);background:#0d0b08;color:#9d9584;font-weight:700;font-size:15px;line-height:1.3}" +
     ".qseg button small{display:block;font-weight:600;font-size:12px}.qseg button.on{background:rgba(240,189,74,.18);border-color:#f0bd4a;color:#f6f1e7}" +
@@ -28,7 +29,23 @@
   /* баланс на главной */
   var hero = $(".hero"), bar = document.createElement("div");
   bar.className = "balbar";
+  bar.innerHTML = '<div class="balinfo"><span class="balname">Баланс</span><strong class="balsum" aria-live="polite">— ₽</strong><span class="balfree">Бесплатные фото: —</span><span class="balnote"></span></div><button id="bbtop" type="button" disabled>+ Пополнить</button>';
   if (hero) hero.parentNode.insertBefore(bar, hero.nextSibling);
+  var balSum=bar.querySelector(".balsum"), balFree=bar.querySelector(".balfree"), balNote=bar.querySelector(".balnote"), balTop=bar.querySelector("#bbtop");
+  balTop.onclick=topup;
+  function drawHomeBalance(){
+    var preview=!!window.__previewSafe, signed=!!(tg&&tg.initData);
+    var admin=!preview&&signed&&me&&me.admin===true;
+    var known=!preview&&signed&&me&&typeof me.bal==="number"&&Number.isFinite(me.bal)&&me.bal>=0;
+    var free=known&&Number.isInteger(me.free)&&me.free>=0?String(me.free):"—";
+    balSum.textContent=admin?"Безлимит":known?new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2}).format(me.bal)+" ₽":"— ₽";
+    balFree.textContent="Бесплатные фото: "+(admin?"—":free);
+    balFree.hidden=!!admin;
+    balNote.textContent=preview?"Оплата отключена в Preview":admin?"Режим администратора":!signed?"Открой через Telegram":!known?"Баланс недоступен":"";
+    balNote.hidden=!balNote.textContent;
+    balTop.hidden=!!admin;
+    balTop.disabled=!(known&&!admin);
+  }
 
   /* выбор качества в студии */
   var go = $("#go"), qbox = document.createElement("div"), shortP = document.createElement("div");
@@ -41,11 +58,7 @@
   }
 
   function draw() {
-    if (me && (me.admin || me.bal != null)) {
-      bar.innerHTML = me.admin ? "<span>Режим админа: <b>безлимит</b></span>" :
-        "<span>Баланс: <b>" + me.bal + " ₽</b>" + (me.free ? " · бесплатных фото: " + me.free : "") + '</span><button id="bbtop">Пополнить</button>';
-      var b = $("#bbtop"); if (b) b.onclick = topup;
-    } else { bar.innerHTML = ""; }
+    drawHomeBalance();
 
     var P = pp();
     qbox.innerHTML = '<div class="lb">Качество</div><div class="qseg">' +
@@ -86,10 +99,11 @@
   }
 
   function refresh() {
-    fetch("/api/me", { headers: { "X-Telegram-Init-Data": (tg && tg.initData) || "" } })
-      .then(function (r) { return r.json(); })
-      .then(function (d) { if (d && !d.error) { me = d; draw(); } })
-      .catch(function () {});
+    if(window.__previewSafe||!(tg&&tg.initData)){me=null;draw();return;}
+    fetch("/api/me", { headers: { "X-Telegram-Init-Data": tg.initData } })
+      .then(function (r) { if(!r.ok)throw Error("balance unavailable");return r.json(); })
+      .then(function (d) { me=d&&!d.error?d:null;draw(); })
+      .catch(function () { me=null;draw(); });
   }
 
   var studio = $("#studio"), pg = $(".pg");
