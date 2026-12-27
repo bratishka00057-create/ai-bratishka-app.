@@ -9,12 +9,12 @@ export const BONUS_RULES = Object.freeze({ start: 1, perFriend: 1, maxFriends: 1
 export const QUEUE_RULES = Object.freeze({ maxPending:100, defaultConcurrent:3, maxConcurrent:5, maxAttempts:4, prepareMs:5*60_000, queueMs:30*60_000, startMs:2*60_000, runningMs:60*60_000 });
 const nonterminal = j => ["preparing","queued","starting","running","uncertain"].includes(j.status);
 const inFlight = j => ["starting","running","uncertain"].includes(j.status);
-export const ADMIN_METRICS=Object.freeze(["users","accepted","photo","video","succeeded","failed","freeSucceeded","paidSucceeded","adminSucceeded","paidUsedRub","refundRub","payments","topupsRub","grantsRub","referralBonuses"]);
+export const ADMIN_METRICS=Object.freeze(["users","accepted","photo","video","succeeded","failed","freeSucceeded","paidSucceeded","adminSucceeded","paidUsedRub","refundRub","payments","topupsRub","grantsRub","referralBonuses","starsReceived","starsRefunded","starsRefunds","starsBalanceReversedRub"]);
 const blankMetrics=()=>Object.fromEntries(ADMIN_METRICS.map(k=>[k,0]));
 const metricsKey="admin:metrics:v1";
 async function bumpMetrics(tx,day,now,delta){
-  const total=await tx.get(metricsKey)||{since:now,...blankMetrics()};
-  const dailyKey=metricsKey+":"+day,daily=await tx.get(dailyKey)||blankMetrics();
+  const total={since:now,...blankMetrics(),...(await tx.get(metricsKey)||{})};
+  const dailyKey=metricsKey+":"+day,daily={...blankMetrics(),...(await tx.get(dailyKey)||{})};
   for(const [k,v] of Object.entries(delta)){if(!ADMIN_METRICS.includes(k)||!Number.isSafeInteger(v)||v<0)throw Error("metrics");total[k]+=v;daily[k]+=v;}
   await tx.put(metricsKey,total);await tx.put(dailyKey,daily);
 }
@@ -188,7 +188,7 @@ export class GenerationLedger {
           if (used >= BONUS_RULES.dailyFree) return {ok:false,reason:"cap"};
           kind="free";cost=0;user.free--;
         } else if (a.requireFree) return {ok:false,reason:"free_empty"};
-        else if (user.bal>=cost) user.bal-=cost;
+        else if (!user.starsPaymentReview && user.bal>=cost) user.bal-=cost;
         else return {ok:false,reason:"none"};
         const allocation=await allocateBudget(tx,this.env,day,a.media,a.price);
         if(!allocation.ok)return allocation;
