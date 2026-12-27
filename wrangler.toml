@@ -5,6 +5,8 @@ compatibility_date = "2026-11-15"
 [vars]
 PREVIEW_MODE = "1"
 GENERATION_ENABLED = "0"
+STARS_PAYMENTS_ENABLED = "0"
+# STARS_PACKS_JSON intentionally unset until owner approves pricing.
 MEDIA_STORAGE_ENABLED = "0"
 BUDGET_GUARD_ENABLED = "1"
 ADMIN_ALERTS_ENABLED = "0"
