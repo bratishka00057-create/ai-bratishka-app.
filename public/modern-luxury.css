@@ -27,3 +27,35 @@ dialog{background:#15110d;color:var(--text);border:1px solid #655032;border-radi
 .chat-card{border:1px solid transparent;background:radial-gradient(ellipse at 6% 0%,#57371855,transparent 75%) padding-box,linear-gradient(#16110c,#16110c) padding-box,var(--metal-edge) border-box}
 .chat-orb{color:#f2c773;border-color:#c69139;background:radial-gradient(circle,#39240c,#1b140b)}.shield{color:#efc269;border-color:#ac7a32;background:#b17b2e1c}
 .dock{border-top:1px solid #a4712b72;background:linear-gradient(180deg,#1a140de6,#0e0c09f5);box-shadow:0 -1px 15px #c48b2114,0 -9px 30px #0006}.dock .nav-active{color:#f2c36a;text-shadow:0 0 8px #edab3c44}.dock .nav-active .nav-icon{filter:drop-shadow(0 0 3px #e7ae4b55)}
+
+/* Obsidian graphite: a deep neutral-black surface, soft cinematic lighting and restrained texture.
+   Preserve the approved hero and the polished metal palette. */
+:root{--bg:#08090b;--panel:#121417;--line:#333236}
+html{background:#08090b}
+body{background:radial-gradient(ellipse at 50% 12%,#1d2025 0%,#101215 31%,#08090b 67%);color:var(--text)}
+#home{background:linear-gradient(180deg,#070707 0,#0a0c0f 30%,#0d1013 70%,#090a0d 100%);box-shadow:0 0 90px #20252b44}
+.content{padding-top:1px;background:
+  radial-gradient(ellipse 95% 11% at 105% 3%,#b58a3d20,transparent 100%),
+  radial-gradient(ellipse 145% 18% at -38% 20%,#373e4c3b,transparent 100%),
+  radial-gradient(ellipse 130% 20% at 112% 37%,#353b4742,transparent 100%),
+  radial-gradient(ellipse 115% 15% at -15% 64%,#a7803020,transparent 100%),
+  radial-gradient(ellipse 125% 22% at 105% 87%,#34394148,transparent 100%),
+  repeating-linear-gradient(125deg,#ffffff02 0px,#ffffff02 1px,transparent 1px,transparent 5px),
+  linear-gradient(180deg,#08090b 0%,#111418 17%,#0b0d10 40%,#101316 65%,#08090b 100%);
+}
+.wallet{background:radial-gradient(ellipse at 100% -30%,#97702e40,transparent 70%) padding-box,linear-gradient(145deg,#1d2024,#111317 55%,#19191a) padding-box,var(--metal-edge) border-box;box-shadow:0 10px 24px #0008,0 0 18px #b58a3d18,inset 0 1px 0 #f7d28235}
+.wallet-add{background:linear-gradient(145deg,#2c2a23,#17191b);border-color:#a87b3a}
+.preview-note{color:#96928a}
+.pill:not(.active){border-color:#3c3b38;background:linear-gradient(145deg,#202226,#141619);color:#c7c1b6}
+.search{background:linear-gradient(145deg,#1c1f23,#141619);border-color:#3b3b39}
+.photo-section{border-top-color:#6b54273b}
+.trend-card,.photo-card{background-color:#191b20}
+.more{background:linear-gradient(150deg,#1b1e22,#111316) padding-box,var(--metal-edge) border-box}
+.model{background:radial-gradient(ellipse at 91% -17%,#8e64232b,transparent 70%) padding-box,linear-gradient(145deg,#202327,#121518 66%,#101215) padding-box,linear-gradient(130deg,#9c702e,#494135 47%,#353639 60%,#785321) border-box}
+.unavailable{background:linear-gradient(145deg,#202328,#15171a) padding-box,#383a3c border-box}
+.chat-card{background:radial-gradient(ellipse at 0% 0%,#8d612a2e,transparent 67%) padding-box,linear-gradient(150deg,#1e2024,#111417) padding-box,var(--metal-edge) border-box}
+.chat-box{background:#101215;border-color:#42403b}
+.vpn-card{background:linear-gradient(145deg,#1d2024,#121417);border-color:#3b3d3f}
+.dock{background:linear-gradient(180deg,#181b20e9,#0b0d10f5);border-top-color:#a4712b72;box-shadow:0 -1px 15px #c48b2110,0 -9px 30px #0007}
+.home-icon:after{background:#101215}
+dialog{background:linear-gradient(145deg,#202328,#121417)}
