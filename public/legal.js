@@ -24,8 +24,8 @@
       if (pg.innerHTML.indexOf('id="bal"') >= 0 && !pg.querySelector(".lf")) {
         var f = document.createElement("div");
         f.className = "lf";
-        f.innerHTML = '<h2 class="section-title">Документы</h2><div class="legal-list">' + DOC.map(function (d) { return '<button class="menu-row" data-d="' + d[0] + '"><span class="menu-icon">≡</span><span>' + d[1] + '</span><span class="chevron">›</span></button>'; }).join("") + "</div>";
-        f.addEventListener("click", function (e) { var b = e.target.closest("button"); if (b) openDoc(b.dataset.d); });
+        f.innerHTML = '<h2 class="section-title">Документы</h2><div class="legal-list">' + DOC.map(function (d) { return '<button class="menu-row" data-d="' + d[0] + '"><span class="menu-icon">≡</span><span>' + d[1] + '</span><span class="chevron">›</span></button>'; }).join("") + '<button class="menu-row" data-d="data-request"><span class="menu-icon" aria-hidden="true">◎</span><span><b>Запрос по персональным данным</b><small>В том числе удаление аккаунта</small></span><span class="chevron" aria-hidden="true">›</span></button></div>';
+        f.addEventListener("click", function (e) { var b = e.target.closest("button"); if(b&&b.dataset.d==="data-request"){location.href="mailto:jonni00057@yandex.ru?subject="+encodeURIComponent("AI Bratishka — запрос по персональным данным");}else if(b)openDoc(b.dataset.d); });
         pg.appendChild(f);
       }
     }).observe(pg, { childList: true });

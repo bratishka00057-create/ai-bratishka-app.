@@ -216,31 +216,59 @@
     show("Видео", '<div class="empty">Раздел видео скоро появится: оживление фото и ролики по тексту.</div>');
   }
   function profile() {
-    var u = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) || {};
     var signed=!!(tg&&tg.initData);
-    show("Профиль", '<div class="account-head"><div class="account-avatar">'+esc((u.first_name||"Г").slice(0,1).toUpperCase())+'</div><div><h2>'+esc(u.first_name||"Гость")+'</h2><p>'+esc(u.username?"@"+u.username:signed?"Аккаунт Telegram":"Войди через Telegram")+'</p></div></div>'+
-      '<div class="balance-card"><span>Твой баланс</span><strong id="bal">—</strong><p id="balance-note">'+(signed?"Загружаю баланс…":"Вход через Telegram необходим")+'</p><div class="balance-stats"><div><strong id="free-count">—</strong><small>Бесплатные фото</small></div><div><strong id="ref-count">—</strong><small>Бонусы за друзей</small></div></div><button class="pb main" id="buybtn" disabled>Пополнить баланс</button></div>'+
-      '<h2 class="section-title">Пригласить друга</h2><div class="card referral-card"><b>+1 бесплатная генерация</b><p class="pgd">Друг впервые запускает бота по твоей ссылке и создаёт первую работу. Ты получаешь бесплатное фото 1K (до 10 друзей).</p><div class="lnk" id="lk" hidden></div><div class="row2"><button class="pb" id="ref-copy" disabled>Копировать ссылку</button><button class="pb" id="ref-share" disabled>Поделиться</button></div><p class="pgd" id="ref-note">'+(signed?"Загружаю приглашения…":"Ссылка доступна после входа.")+'</p></div>');
-    var target=pg.querySelector("#bal");
+    var u=signed&&tg.initDataUnsafe&&tg.initDataUnsafe.user||{};
+    var name=[u.first_name,u.last_name].filter(Boolean).join(" ")||"Гость";
+    var preview=!!window.__previewSafe;
+    var state=preview?"Тестовая версия":signed?"Аккаунт Telegram":"Гостевой режим";
+    show("Профиль", '<div class="account-head profile-identity"><div class="account-avatar" aria-hidden="true">'+esc(Array.from(name)[0].toUpperCase())+'</div><div class="identity-copy"><h2>'+esc(name)+'</h2><p>'+esc(u.username?"@"+u.username:signed?"Аккаунт Telegram":"Личный кабинет")+'</p><span class="profile-state">'+state+'</span></div></div>'+
+      '<div class="balance-card profile-wallet"><div class="wallet-top"><span>Доступный баланс</span><button class="wallet-refresh" id="wallet-refresh" aria-label="Обновить баланс" '+(signed?'':'disabled')+'>↻</button></div><strong id="bal" aria-live="polite">—</strong><p id="balance-note">'+(signed?"Загружаем баланс…":"Войди через Telegram, чтобы увидеть баланс.")+'</p><button class="pb main" id="buybtn" disabled>Пополнить баланс</button><p class="wallet-caption">'+(preview?"Оплата отключена в Preview.":signed?"":"Пополнение доступно в Telegram.")+'</p></div>'+
+      '<div class="profile-benefits"><div class="benefit"><span>Бесплатные фото</span><strong id="free-count">—</strong><small>Доступно · 1K</small></div><div class="benefit"><span>Бонусы за друзей</span><strong id="ref-count">—</strong><small>Начислено</small></div></div>'+
+      '<h2 class="section-title">Мои работы</h2><div class="profile-links"><button class="menu-row" data-profile-nav="1"><span class="menu-icon" aria-hidden="true">▧</span><span><b>Галерея</b><small>Сохранённые фото и видео</small></span><span class="chevron" aria-hidden="true">›</span></button><button class="menu-row" data-profile-nav="2"><span class="menu-icon" aria-hidden="true">◷</span><span><b>История генераций</b><small>Статус и результаты работ</small></span><span class="chevron" aria-hidden="true">›</span></button></div>'+
+      '<h2 class="section-title">Пригласить друга</h2><div class="card referral-card profile-invite"><div class="invite-top"><span class="invite-symbol" aria-hidden="true">✦</span><div><h3>+1 бесплатное фото</h3><p>За каждого нового друга</p></div></div><p class="pgd">Друг запускает бота по твоей ссылке и успешно создаёт первую работу. Ты получаешь фото 1K в подарок.</p><div class="invite-progress"><div><span>Бонусы начислены</span><strong id="invite-progress-label">— / 10</strong></div><progress id="invite-progress" max="10" aria-label="Начисленные бонусы"></progress></div><p class="pgd" id="ref-note">'+(signed?"Загружаем приглашения…":"Твоя ссылка доступна после входа через Telegram.")+'</p><div class="lnk" id="lk" hidden></div><div class="row2"><button class="pb main" id="ref-share" disabled>Пригласить</button><button class="pb" id="ref-copy" disabled>Копировать</button></div></div>');
+    var target=pg.querySelector("#bal"), refresh=pg.querySelector("#wallet-refresh"), note=pg.querySelector("#ref-note");
+    pg.querySelectorAll("[data-profile-nav]").forEach(function(b){b.onclick=function(){document.querySelectorAll("nav button")[Number(b.dataset.profileNav)].click();};});
     if(!signed)return;
-    me().then(function (d) {
-      if(!target.isConnected)return;
-      var buy=pg.querySelector("#buybtn");
-      target.textContent=d.admin?"Безлимит":d.bal!=null?d.bal+" ₽":"—";
-      pg.querySelector("#balance-note").textContent=d.admin?"Режим администратора":d.bal!=null?"Доступно для генераций":"Баланс недоступен";
-      if(d.free!=null)pg.querySelector("#free-count").textContent=d.free;
-      if(d.refs!=null)pg.querySelector("#ref-count").textContent=d.refs;
-      // Preview has no payment credentials; cabinet attaches only an explicitly enabled action.
-      if(d.bal!=null&&!window.__previewSafe)buy.disabled=false;
-      var note=pg.querySelector("#ref-note");
-      note.textContent=d.ref_max!=null?"Начислено: "+(d.refs||0)+" / "+d.ref_max+" · Ждут первой работы: "+(d.pending_refs||0):"Ссылка доступна при входе.";
-      if (d.err || d.error) note.textContent="Не удалось загрузить приглашения.";
-      if (!d.link) return;
+    var request=0;
+    async function loadProfile(){
+      var id=++request;
+      refresh.disabled=true;
+      pg.querySelector("#buybtn").disabled=true;
+      pg.querySelector("#ref-copy").disabled=true;
+      pg.querySelector("#ref-share").disabled=true;
+      pg.querySelector("#lk").hidden=true;
+      target.textContent="—";
+      pg.querySelector("#free-count").textContent="—";
+      pg.querySelector("#ref-count").textContent="—";
+      pg.querySelector("#invite-progress-label").textContent="— / 10";
+      pg.querySelector("#invite-progress").removeAttribute("value");
+      pg.querySelector("#balance-note").textContent="Загружаем баланс…";
+      note.textContent="Загружаем приглашения…";
+      var d=await me();
+      if(!target.isConnected||id!==request)return;
+      refresh.disabled=false;
+      if(!d||d.error||d.err||(!d.admin&&!Number.isFinite(d.bal))){
+        pg.querySelector("#balance-note").textContent=preview?"Баланс недоступен в Preview.":"Не удалось загрузить баланс. Попробуй обновить.";
+        note.textContent="Приглашения пока недоступны.";
+        return;
+      }
+      target.textContent=d.admin?"Безлимит":new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2}).format(d.bal)+" ₽";
+      pg.querySelector("#balance-note").textContent=d.admin?"Режим администратора":"Доступно для генераций";
+      if(Number.isFinite(d.free))pg.querySelector("#free-count").textContent=d.free;
+      if(Number.isFinite(d.refs))pg.querySelector("#ref-count").textContent=d.refs;
+      if(!preview&&!d.admin)pg.querySelector("#buybtn").disabled=false;
+      if(Number.isFinite(d.refs)&&Number.isFinite(d.ref_max)&&d.ref_max>0){
+        pg.querySelector("#invite-progress-label").textContent=d.refs+" / "+d.ref_max;
+        var bar=pg.querySelector("#invite-progress");bar.max=d.ref_max;bar.value=Math.min(d.refs,d.ref_max);
+      }
+      note.textContent=Number.isFinite(d.pending_refs)?"Ждут первой работы: "+d.pending_refs:"Ссылка доступна для приглашений.";
+      if(typeof d.link!=="string"||!d.link.startsWith("https://t.me/"))return;
       var lk=pg.querySelector("#lk"),cp=pg.querySelector("#ref-copy"),sh=pg.querySelector("#ref-share");
-      lk.hidden=false;lk.textContent=d.link;cp.disabled=false;sh.disabled=false;
+      lk.hidden=false;lk.textContent=d.link;cp.disabled=false;sh.disabled=false;cp.textContent="Копировать";
       cp.onclick=function(){(navigator.clipboard?navigator.clipboard.writeText(d.link):Promise.reject()).then(function(){cp.textContent="Скопировано ✓";}).catch(function(){cp.textContent="Выдели ссылку вручную";});};
       sh.onclick=function(){var url="https://t.me/share/url?url="+encodeURIComponent(d.link)+"&text="+encodeURIComponent("Попробуй AI Bratishka");if(tg&&tg.openTelegramLink)tg.openTelegramLink(url);else window.open(url,"_blank","noopener");};
-    });
+    }
+    refresh.onclick=loadProfile;loadProfile();
   }
 
   var navs = document.querySelectorAll("nav button");

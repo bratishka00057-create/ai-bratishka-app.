@@ -21,7 +21,7 @@
     '<p id="sus" style="margin-top:8px;color:#f0bd4a;min-height:18px"></p>' +
     '<button class="ok" id="suo">Отправить</button>' +
     '<button class="lk" id="suc" style="width:100%;padding:12px;margin:6px 0 0">Закрыть</button>' +
-    '<p style="margin-top:6px;font-size:12px">Или напиши на jonni00057@yandex.ru</p></div>';
+    '<p style="margin-top:6px;font-size:12px;text-align:center">Почта: <a href="mailto:jonni00057@yandex.ru" style="color:#f0bd4a">jonni00057@yandex.ru</a></p></div>';
   document.body.appendChild(m);
 
   var timer = null, last = "";
@@ -36,10 +36,12 @@
   function load() {
     fetch("/api/support", { headers: H() }).then(function (r) { return r.json(); }).then(function (a) { draw(a.list || []); }).catch(function () {});
   }
-  function open() { m.hidden = false; last = ""; $("#sus").textContent = ""; load(); timer = setInterval(load, 8000); }
+  function open() { close(); m.hidden = false; $("#sut").disabled=false;$("#suo").disabled=false; last = ""; $("#sus").textContent = ""; load(); timer = setInterval(load, 8000); }
   function close() { m.hidden = true; if (timer) { clearInterval(timer); timer = null; } }
 
   $("#suc").onclick = close;
+  m.addEventListener("click",function(e){if(e.target===m)close();});
+  document.addEventListener("keydown",function(e){if(e.key==="Escape"&&!m.hidden)close();});
   $("#suo").onclick = async function () {
     var t = $("#sut").value.trim(), s = $("#sus"), b = this;
     if (t.length < 5) { s.textContent = "Напиши чуть подробнее."; return; }
@@ -58,10 +60,11 @@
   new MutationObserver(function () {
     if (pg.innerHTML.indexOf('id="bal"') >= 0 && !pg.querySelector("#supbtn")) {
       var c=document.createElement("div");c.className="profile-support";
-      c.innerHTML='<h2 class="section-title">Помощь</h2><button class="menu-row" id="supbtn"><span class="menu-icon">?</span><span><b>Техническая поддержка</b><small>Вопросы, проблемы и возвраты</small></span><span class="chevron">›</span></button>';
+      c.innerHTML='<h2 class="section-title">Поддержка</h2><div class="profile-links"><button class="menu-row" id="supbtn"><span class="menu-icon" aria-hidden="true">?</span><span><b>Техническая поддержка</b><small>Вопросы, проблемы и возвраты</small></span><span class="chevron" aria-hidden="true">›</span></button><button class="menu-row" id="emailbtn"><span class="menu-icon" aria-hidden="true">✉</span><span><b>Написать на почту</b><small>jonni00057@yandex.ru</small></span><span class="chevron" aria-hidden="true">›</span></button></div>';
       pg.insertBefore(c,pg.querySelector(".lf"));
       var buy=pg.querySelector("#buybtn");
       if(buy)buy.onclick=function(){if(window.__previewSafe)return;var u="https://t.me/AI_Bratishka_AI_bot?start=buy";if(tg&&tg.openTelegramLink)tg.openTelegramLink(u);else window.open(u,"_blank","noopener");};
+      c.querySelector("#emailbtn").onclick=function(){location.href="mailto:jonni00057@yandex.ru";};
       c.querySelector("#supbtn").onclick=function(){if(!tg||!tg.initData||window.__previewSafe){m.hidden=false;$("#sct").textContent="Диалог доступен в рабочем Telegram-боте. Можно написать на указанную ниже почту.";$("#sut").disabled=true;$("#suo").disabled=true;return;}open();};
     }
   }).observe(pg, { childList: true });
