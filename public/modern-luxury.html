@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#090807"><title>AI Bratishka · Modern Luxury — макет</title><link rel="stylesheet" href="/modern-luxury.css"><script defer src="https://telegram.org/js/telegram-web-app.js"></script><script defer src="/modern-luxury.js"></script></head>
+<body><main id="home">
+  <header class="hero"><img src="/approved-mockup.png" alt="BRATISHKA AI Creative Studio. Твой контент. Твои правила."><button class="hero-action" data-dialog="Создать вау" aria-label="Создать вау"></button></header>
+  <div class="content">
+    <div class="wallet"><div class="wallet-main"><div class="wallet-label">Ваш баланс</div><div class="balance">— <span>₽</span></div><div class="free">Бесплатные фото <b>—</b></div></div><button class="wallet-add" disabled><span>+</span> Пополнить</button></div>
+    <p class="preview-note">Макет дизайна · генерации и платежи отключены</p>
+    <section class="section" id="trends">
+      <div class="section-head"><h2>Трендовые видео</h2><span class="section-mark" aria-hidden="true">✦</span></div>
+      <div class="filters trend-filters" aria-label="Категории трендовых видео"><button class="pill active" data-trend="Все" aria-pressed="true">Все</button><button class="pill" data-trend="Кино" aria-pressed="false">Кино</button><button class="pill" data-trend="Музыка" aria-pressed="false">Музыка</button><button class="pill" data-trend="Reels" aria-pressed="false">Reels</button><button class="pill" data-trend="Реклама" aria-pressed="false">Реклама</button><button class="pill" data-trend="AI-аватары" aria-pressed="false">AI-аватары</button></div>
+      <div class="trend-strip" id="trend-strip"></div>
+      <p class="concept-note">Пример оформления обложек. Видеоролики ещё не добавлены.</p>
+    </section>
+    <section class="section photo-section" id="photos">
+      <div class="section-head"><h2>Шаблоны фото</h2><button class="text-btn" id="fav-filter" aria-pressed="false">♡ Избранное</button></div>
+      <label class="search"><span aria-hidden="true" class="search-icon"></span><input id="query" type="search" placeholder="Найти шаблон" aria-label="Найти шаблон"></label>
+      <div class="filters" aria-label="Тип шаблона"><button class="pill active" data-gender="Все" aria-pressed="true">Все</button><button class="pill" data-gender="m" aria-pressed="false">Мужские</button><button class="pill" data-gender="f" aria-pressed="false">Женские</button><button class="pill" data-gender="u" aria-pressed="false">Универсальные</button></div>
+      <div class="photo-grid" id="photo-grid"></div><button class="more" id="more" type="button">Показать ещё <span aria-hidden="true">⌄</span></button>
+    </section>
+    <section class="section models" id="image-models"><div class="section-head"><h2>Нейросети для фото</h2></div>
+      <div class="model-grid">
+        <button class="model feature banana" data-dialog="Nano Banana"><div class="model-orb" aria-hidden="true">✦</div><span class="model-name">Nano Banana</span><span class="model-description">Создание и правка фото</span><span class="model-link">Открыть <span>›</span></span></button>
+        <button class="model flux unavailable" disabled><div class="model-orb" aria-hidden="true">◈</div><span class="model-name">FLUX</span><span class="model-description">Реалистичные портреты</span><span class="model-link">Скоро</span></button>
+        <button class="model seed unavailable" disabled><div class="model-orb" aria-hidden="true">✳</div><span class="model-name">Seedream</span><span class="model-description">Стили и композиции</span><span class="model-link">Скоро</span></button>
+        <button class="model editor" data-dialog="Редактор"><div class="model-orb" aria-hidden="true">◐</div><span class="model-name">Редактор</span><span class="model-description">Фон, свет и детали</span><span class="model-link">Открыть <span>›</span></span></button>
+      </div>
+    </section>
+    <section class="section models" id="video-models"><div class="section-head"><h2>Нейросети для видео</h2></div><div class="video-model-grid">
+      <button class="model video-model veo unavailable" disabled><div class="model-orb" aria-hidden="true">▷</div><span class="model-name">Veo</span><span class="model-description">Видео со звуком</span><span class="model-link">Скоро</span></button>
+      <button class="model video-model kling" data-dialog="Kling"><div class="model-orb" aria-hidden="true">⌁</div><span class="model-name">Kling</span><span class="model-description">Оживление фото</span><span class="model-link">Открыть <span>›</span></span></button>
+      <button class="model video-model runway unavailable" disabled><div class="model-orb" aria-hidden="true">≋</div><span class="model-name">Runway</span><span class="model-description">Движение и эффекты</span><span class="model-link">Скоро</span></button>
+    </div></section>
+    <section class="section service-section" id="services"><div class="chat-card"><div class="chat-orb" aria-hidden="true">✧</div><div><h2>ChatGPT-6</h2><p>Идеи, сценарии и промпты</p></div><div class="chat-box">Чат пока не подключён <span aria-hidden="true">↑</span></div></div>
+      <div class="vpn-card"><div class="shield" aria-hidden="true">◇</div><div><h2>VPN</h2><p>Скоро</p></div><button class="switch" disabled aria-label="VPN недоступен"></button></div>
+    </section>
+  </div>
+</main><nav class="dock" aria-label="Главная навигация"><button class="nav-active" data-nav="home"><span class="nav-icon home-icon" aria-hidden="true"></span>Главная</button><button data-nav="Галерея"><span class="nav-icon gallery-icon" aria-hidden="true"></span>Галерея</button><button data-nav="История"><span class="nav-icon history-icon" aria-hidden="true">◷</span>История</button><button data-nav="trends"><span class="nav-icon video-icon" aria-hidden="true">▷</span>Видео</button><button data-nav="Профиль"><span class="nav-icon profile-icon" aria-hidden="true"></span>Профиль</button></nav>
+<dialog id="detail"><div class="detail-body"><button id="close" class="close" aria-label="Закрыть">×</button><img id="detail-img" alt="" hidden><h2 id="detail-title"></h2><p id="detail-text">Это демонстрационный макет. Генерации и платежи не выполняются.</p><button id="done" class="more">Закрыть</button></div></dialog>
+</body></html>
