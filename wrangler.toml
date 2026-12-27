@@ -8,6 +8,7 @@ GENERATION_ENABLED = "0"
 STARS_PAYMENTS_ENABLED = "0"
 STARS_REFUNDS_ENABLED = "0"
 CHAT_OWNER_TRIAL_ENABLED = "0"
+ADMIN_USER_CONTROLS_ENABLED = "0"
 # Chat model, key, and budget intentionally unset.
 # STARS_PACKS_JSON intentionally unset until owner approves pricing.
 MEDIA_STORAGE_ENABLED = "0"

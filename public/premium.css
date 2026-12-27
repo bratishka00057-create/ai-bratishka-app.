@@ -130,3 +130,18 @@ body:has(.pg:not([hidden])),body:has(#studio:not([hidden])){overflow:hidden}
 .help-msg.owner{align-self:flex-end;background:#332912;border:1px solid #947235}
 .help-msg small{display:block}
 .help-job .pb{margin:12px 0}.help-job .back-link{display:block}
+
+/* Owner controls: responsive, accessible and no iOS focus zoom. */
+.pg .admin-links{flex-wrap:wrap}
+.pg .ac-intro .help-actions input,.pg .ac-detail input,.pg .ac-detail select,.pg .ac-settings input[type=number]{font-size:16px;min-width:0;width:100%;border:1px solid #554633;background:#151311;color:#f5efe5;border-radius:12px;padding:12px;box-sizing:border-box}
+.pg .ac-user{width:100%;text-align:left;margin:6px 0;justify-content:space-between;gap:12px}
+.pg .ac-user b{font-size:15px;margin-bottom:4px}
+.pg .ac-status{color:#d9bd83;font-size:13px;white-space:nowrap}
+.pg .ac-status.halted{color:#e2a99a}
+.pg .ac-detail label,.pg .ac-settings label{display:grid;gap:7px;margin:12px 0;color:#d9cdb6;font-size:14px}
+.pg .ac-detail [hidden],.pg #ac-more[hidden]{display:none!important}
+.pg .ac-detail .pb,.pg #ac-settings>.pb{width:100%}
+.pg .ac-prices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.pg .ac-settings .ac-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #30291f}
+.pg .ac-toggle input{width:22px;height:22px;accent-color:#d9ad52}
+.pg #ac-confirm{padding:10px 0}

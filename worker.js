@@ -1,3 +1,4 @@
+import {adminControlsEnabled} from "./admin-controls.js";
 import {chatConfig,normalizeChat,callChatProvider,CHAT_LIMITS} from "./chat.js";
 import {starsPacks,starsRefundsEnabled,invoicePayload,parseInvoice} from "./stars.js";
 import {secureResponse,SecurityError,boundedJson,boundedForm,checkedImage,validConsent,secretMatches,CONSENT_VERSION} from "./security.js";
@@ -57,6 +58,7 @@ async function routeRequest(request, env, ctx) {
     if (request.method === "GET" && path === "/api/support") return supportThread(request, env);
     if (path === "/api/admin/support" || path === "/api/admin/jobs") return adminHelpApi(request, env, path);
     if (path === "/api/admin/payments") return adminPaymentsApi(request,env);
+    if (path === "/api/admin/accounts") return adminAccountsApi(request,env);
     if (path === "/api/admin/status") return adminStatusApi(request, env);
     if (request.method === "GET" && path === "/api/me") return meApi(request, env);
     if (request.method === "POST" && path === "/api/consent") return consentApi(request, env);
@@ -120,6 +122,7 @@ function requestId(request) {
   return /^[a-zA-Z0-9-]{16,80}$/.test(value) ? value : crypto.randomUUID();
 }
 function slotMessage(slot) {
+  if(slot.reason==="blocked")return "Генерация для аккаунта приостановлена. Обратись в поддержку.";
   if(slot.reason==="budget_config"||slot.reason==="budget_pause")return "Генерация временно приостановлена. Деньги и бесплатная попытка не списаны.";
   if(slot.reason==="budget_cap")return "Достигнут лимит генераций студии. Деньги и бесплатная попытка не списаны.";
   if (slot.reason === "free_user_cap") return "На сегодня лимит бесплатных запусков исчерпан. Оставшиеся попытки сохраняются до следующего дня (00:00 UTC). Деньги не списаны.";
@@ -485,6 +488,22 @@ async function historyApi(request,env) {
   return Response.json({jobs:jobs.map(({id,media,status,ts,cost,archive})=>({id,media,status,ts,cost,archive}))},{headers:{"Cache-Control":"no-store"}});
 }
 
+async function adminAccountsApi(request,env){
+  const reply=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
+  if(!adminControlsEnabled(env)||!env.LEDGER)return reply({error:"Управление аккаунтами пока отключено."},503);
+  const actor=await verifyTelegram(request.headers.get("X-Telegram-Init-Data"),env.BOT_TOKEN);
+  if(!actor)return reply({error:"auth"},401);
+  if(!isAdmin(env,actor))return reply({error:"forbidden"},403);
+  if(!["GET","POST"].includes(request.method))return reply({error:"method"},405);
+  const limited=await apiLimit(env,actor,"adminAccounts");if(limited)return limited;
+  const url=new URL(request.url);
+  const post=request.method==="POST",body=post?await boundedJson(request,4096):null;
+  if(post&&(!body||typeof body!=="object"||Array.isArray(body)))return reply({error:"invalid"},400);
+  const args=post?{uid:body.uid,id:body.id,action:body.action,amount:body.amount,reason:body.reason,actor:String(actor)}:{uid:url.searchParams.get("uid"),after:url.searchParams.get("after"),actor:String(actor)};
+  const result=await ledger(env,post?"admin:account-change":"admin:accounts",args);
+  const status=result.error?({not_found:404,disabled:503,conflict:409,balance_review:409,insufficient:409}[result.error]||400):200;
+  return reply(result,status);
+}
 async function adminStatusApi(request,env){
   const reply=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
   if(request.method!=="GET")return reply({error:"method"},405);

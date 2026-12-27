@@ -1,3 +1,4 @@
+import {adminAccountCommand,accountBlocked} from "./admin-controls.js";
 import {chatCommand} from "./chat.js";
 import {starsCommand} from "./stars.js";
 import {rateCommand} from "./security.js";
@@ -10,7 +11,7 @@ export const BONUS_RULES = Object.freeze({ start: 1, perFriend: 1, maxFriends: 1
 export const QUEUE_RULES = Object.freeze({ maxPending:100, defaultConcurrent:3, maxConcurrent:5, maxAttempts:4, prepareMs:5*60_000, queueMs:30*60_000, startMs:2*60_000, runningMs:60*60_000 });
 const nonterminal = j => ["preparing","queued","starting","running","uncertain"].includes(j.status);
 const inFlight = j => ["starting","running","uncertain"].includes(j.status);
-export const ADMIN_METRICS=Object.freeze(["users","accepted","photo","video","succeeded","failed","freeSucceeded","paidSucceeded","adminSucceeded","paidUsedRub","refundRub","payments","topupsRub","grantsRub","referralBonuses","starsReceived","starsRefunded","starsRefunds","starsBalanceReversedRub"]);
+export const ADMIN_METRICS=Object.freeze(["users","accepted","photo","video","succeeded","failed","freeSucceeded","paidSucceeded","adminSucceeded","paidUsedRub","refundRub","payments","topupsRub","grantsRub","manualDebitsRub","referralBonuses","starsReceived","starsRefunded","starsRefunds","starsBalanceReversedRub"]);
 const blankMetrics=()=>Object.fromEntries(ADMIN_METRICS.map(k=>[k,0]));
 const metricsKey="admin:metrics:v1";
 async function bumpMetrics(tx,day,now,delta){
@@ -70,6 +71,7 @@ export class GenerationLedger {
       if(cmd.startsWith("chat:"))return chatCommand(tx,cmd,a,now,this.env);
       if(cmd==="api:limit")return rateCommand(tx,a,now);
       if(cmd.startsWith("support:"))return supportCommand(tx,cmd,a,now);
+      if(cmd==="admin:accounts"||cmd==="admin:account-change")return adminAccountCommand(tx,cmd,a,now,this.env,delta=>bumpMetrics(tx,day,now,delta));
       if(cmd==="admin:recheck"){
         if(!/^[A-Za-z0-9-]{16,80}$/.test(a.id||""))return {error:"id"};
         const j=await tx.get("job:"+a.id);
@@ -168,6 +170,7 @@ export class GenerationLedger {
         if (!validUid(a.uid) || !["photo","video"].includes(a.media) || ![30,36,45,170].includes(a.price) || !/^[a-zA-Z0-9-]{16,80}$/.test(a.id)) throw Error("reservation");
         const existing = await tx.get("job:" + a.id);
         if (existing) return existing.uid === a.uid ? {ok:false, reason:"duplicate", job:existing} : {ok:false,reason:"duplicate"};
+        if(await accountBlocked(tx,a.uid))return {ok:false,reason:"blocked"};
         const {user} = await readUser(a.uid, a.seed);
         const active = Number(await tx.get("active:" + a.uid) || 0);
         const last = Number(await tx.get("last:" + a.uid) || 0);
