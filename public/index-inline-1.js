@@ -1,3 +1,5 @@
+window.__previewSafe=location.hostname==="ai-bratishka-preview-safe.bratishka00057.workers.dev";
+
 var q=function(s){return document.querySelectorAll(s)};
 q(".chip").forEach(function(c){c.onclick=function(){q(".chip").forEach(function(x){x.classList.remove("on")});c.classList.add("on");var v=c.textContent;q(".tpl").forEach(function(t){t.hidden=v!=="Все"&&t.dataset.c!==v})}});
 q(".mdl").forEach(function(m){m.onclick=function(){var s=m.parentNode.querySelectorAll(".mdl");s.forEach(function(x){x.classList.remove("on")});m.classList.add("on")}});
