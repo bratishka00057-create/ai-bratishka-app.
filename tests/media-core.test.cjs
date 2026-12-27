@@ -35,3 +35,24 @@ test("template favorites use consistent keys and category, gender and query filt
   assert.deepEqual(M.templateList([a,b,c],{cat:"Все",gender:"Все",query:"автомобили",onlyFav:true,favorites}),[a]);
   assert.deepEqual(M.templateList([a,b,c],{cat:"Все",gender:"f",query:"ЗИМНИЙ",onlyFav:false,favorites}),[b]);
 });
+
+// Reclassification must keep favorite IDs and both card/detail cover lookups stable.
+test("eight reclassified male trends keep their old favorite IDs and covers",()=>{
+  const fs=require("node:fs"),vm=require("node:vm");
+  const ctx={window:{}};vm.runInNewContext(fs.readFileSync(require.resolve("../public/custom.js"),"utf8"),ctx);
+  const names=["Мерседес у дома","Свой самолет","Уютный дом в горах","Зимняя Москва","Закат у мерса","Селфи с Гринчем","Гелик с ёлкой","Багажник мандаринов"];
+  const cards=Array.from(ctx.window.TPL_TOP);
+  const covers=fs.readFileSync(require.resolve("../public/templates.js"),"utf8");
+  const favorites=new Set(names.map(n=>JSON.stringify(["Тренды",n,"u"])));
+  const opts={cat:"Тренды",gender:"m",query:"",onlyFav:true,favorites};
+  assert.deepEqual(Array.from(M.templateList(cards,opts),x=>x.n).sort(),names.slice().sort());
+  assert.equal(M.templateList(cards,{...opts,gender:"u"}).length,0);
+  assert.equal(M.templateList(cards,{...opts,onlyFav:false}).length,9);
+  assert.equal(M.templateList(cards,{...opts,gender:"f",onlyFav:false}).length,7);
+  for(const n of names){
+    const card=cards.find(x=>x.n===n);
+    assert.equal(M.templateKey(card),JSON.stringify(["Тренды",n,"u"]));
+    assert(covers.includes("'Тренды|"+n+"|m':"));
+    assert(!covers.includes("'Тренды|"+n+"|u':"));
+  }
+});

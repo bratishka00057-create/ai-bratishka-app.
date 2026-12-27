@@ -100,15 +100,15 @@
   }
 
   var TEMPLATE_COVERS = {
-    'Тренды|Зимняя Москва|u': 'winter-moscow.jpg',
-    'Тренды|Багажник мандаринов|u': 'mandarin-trunk.jpg',
-    'Тренды|Закат у мерса|u': 'mercedes-sunset.jpg',
-    'Тренды|Гелик с ёлкой|u': 'g-wagon-christmas.jpg',
+    'Тренды|Зимняя Москва|m': 'winter-moscow.jpg',
+    'Тренды|Багажник мандаринов|m': 'mandarin-trunk.jpg',
+    'Тренды|Закат у мерса|m': 'mercedes-sunset.jpg',
+    'Тренды|Гелик с ёлкой|m': 'g-wagon-christmas.jpg',
     'Мода и журнальные обложки|Красная дорожка|f': 'red-carpet.jpg',
-    'Тренды|Мерседес у дома|u': 'mercedes-at-home.jpg',
-    'Тренды|Свой самолет|u': 'private-jet.jpg',
-    'Тренды|Уютный дом в горах|u': 'mountain-chalet.jpg',
-    'Тренды|Селфи с Гринчем|u': 'grinch-selfie.jpg',
+    'Тренды|Мерседес у дома|m': 'mercedes-at-home.jpg',
+    'Тренды|Свой самолет|m': 'private-jet.jpg',
+    'Тренды|Уютный дом в горах|m': 'mountain-chalet.jpg',
+    'Тренды|Селфи с Гринчем|m': 'grinch-selfie.jpg',
     'Мода и журнальные обложки|Теннисный клуб|f': 'tennis-club.jpg',
     'Мода и журнальные обложки|Конный клуб|f': 'equestrian-club.jpg',
     'Мода и журнальные обложки|Шопинг в городе|f': 'city-shopping.jpg',
