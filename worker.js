@@ -1,3 +1,4 @@
+import {starsPacks,invoicePayload,parseInvoice} from "./stars.js";
 import {secureResponse,SecurityError,boundedJson,boundedForm,checkedImage,validConsent,secretMatches,CONSENT_VERSION} from "./security.js";
 import {archiveEnabled,archiveResult,deleteArchived,objectKey,mediaType,boundedBody} from "./media.js";
 import { GenerationLedger, BONUS_RULES, QUEUE_RULES } from "./ledger.js";
@@ -13,7 +14,6 @@ const REF_MAX = BONUS_RULES.maxFriends;
 const PHOTO_PRICES = { "1K": 30, "2K": 36, "4K": 45 }; // цены фото по качеству, ₽
 const PRICE_PHOTO = PHOTO_PRICES["1K"];
 const PRICE_VIDEO = 170;     // цена одного видео (5 сек), ₽
-const TOPUP = [100, 300, 500, 1000, 2000]; // кнопки пополнения, ₽
 const TOPUP_MIN = 50, TOPUP_MAX = 15000;
 
 const MSG_NONE = "Бесплатная проба использована. Пополни баланс: напиши боту /buy. Или пригласи друга: /invite.";
@@ -69,6 +69,8 @@ async function routeRequest(request, env, ctx) {
         return new Response("Forbidden", { status: 403 });
       }
       const update = await boundedJson(request,256*1024);
+      // Payment events are awaited so a transient ledger failure triggers Telegram retry.
+      if(update.pre_checkout_query||update.message?.successful_payment){await handleUpdate(update,env,url.origin);return new Response("OK");}
       ctx.waitUntil(handleUpdate(update, env, url.origin).catch(() => console.error("webhook processing failed")));
       return new Response("OK");
     }
@@ -153,7 +155,7 @@ function say(env, chatId, text, origin) {
 }
 
 async function handleUpdate(update, env, origin) {
-  if (update.pre_checkout_query) return tg(env, "answerPreCheckoutQuery", { pre_checkout_query_id: update.pre_checkout_query.id, ok: false, error_message: "Оплата пока недоступна." });
+  if (update.pre_checkout_query) return starsCheckout(update.pre_checkout_query,env);
   if (update.callback_query) return handleCallback(update.callback_query, env);
   const m = update.message;
   if (!m || !m.chat) return;
@@ -188,11 +190,12 @@ async function handleUpdate(update, env, origin) {
     return say(env, chatId, "Начислено " + gm[2] + " ₽ пользователю " + gm[1], origin);
   }
 
-  if (text.startsWith("/pay")) {
-    const pm = text.match(/^\/pay\s+(\d+)/);
-    return pm ? sendInvoiceRub(env, chatId, Number(pm[1]), origin) : say(env, chatId, "Напиши сумму, например: /pay 750", origin);
+  if (/^\/paysupport(?:@AI_Bratishka_AI_bot)?$/.test(text)) return say(env,chatId,"По вопросам оплаты открой Профиль → Поддержка. Сохрани чек Telegram и номер операции.",origin);
+  if (text.startsWith("/pay") || /^\/start\s+buy/.test(text) || text.startsWith("/buy")) {
+    if(m.chat.type!=="private"||!m.from||m.from.is_bot||m.chat.id!==m.from.id)return;
+    const pm=text.match(/^\/pay\s+(\d+)$/);
+    return pm ? sendStarsInvoice(env,chatId,Number(pm[1])) : sendPacks(env,chatId);
   }
-  if (/^\/start\s+buy/.test(text) || text.startsWith("/buy")) return sendPacks(env, chatId);
 
   if (text.startsWith("/start")) {
     if (m.chat.type !== "private" || !m.from || m.from.is_bot || !Number.isSafeInteger(m.from.id) || m.from.id<=0 || m.chat.id!==m.from.id) return;
@@ -687,27 +690,48 @@ async function adminHelpApi(request,env,path){
 
 /* ---------- Пополнение баланса ---------- */
 function sendPacks(env, chatId) {
-  return tg(env, "sendMessage", {
-    chat_id: chatId,
-    text: "Пополни баланс на любую сумму.\nФото " + PRICE_PHOTO + " ₽, видео " + PRICE_VIDEO + " ₽.\nДругая сумма: /pay 750",
-    reply_markup: { inline_keyboard: TOPUP.map((n) => [{ text: n + " ₽", callback_data: "buy:" + n }]) },
-  });
+  const packs=starsPacks(env);
+  if(!packs.length)return tg(env,"sendMessage",{chat_id:chatId,text:"Оплата пока недоступна."});
+  return tg(env,"sendMessage",{chat_id:chatId,text:"Выбери пакет пополнения внутреннего баланса. Оплата только в Telegram Stars (⭐).",reply_markup:{inline_keyboard:packs.map(p=>[{text:p.credit+" ₽ на баланс · "+p.stars+" ⭐",callback_data:"stars:"+p.credit}])}});
 }
-
-async function sendInvoiceRub(env,chatId,rub,origin) {
-  return say(env,chatId,"Оплата временно отключена до завершения настройки Telegram Stars.",origin);
+async function sendStarsInvoice(env,chatId,credit){
+  const pack=starsPacks(env).find(p=>p.credit===credit);
+  if(!pack)return sendPacks(env,chatId);
+  const uid=String(chatId),id=crypto.randomUUID().replace(/-/g,"");
+  const order=await ledger(env,"stars:create",{id,uid,...pack});
+  if(!order.ok)return tg(env,"sendMessage",{chat_id:chatId,text:"Не удалось подготовить счёт. Попробуй позже."});
+  const result=await tg(env,"sendInvoice",{chat_id:chatId,title:"AI Bratishka · "+credit+" ₽ на баланс",description:"Внутренний баланс AI Bratishka. Оплата в Telegram Stars.",payload:invoicePayload(id),currency:"XTR",prices:[{label:"Пополнение",amount:pack.stars}],start_parameter:"buy"});
+  if(!result?.ok)return tg(env,"sendMessage",{chat_id:chatId,text:"Не удалось отправить счёт. Проверь чат перед повтором."});
 }
-
+async function starsCheckout(q,env){
+  const id=parseInvoice(q.invoice_payload);
+  const response={pre_checkout_query_id:q.id,ok:false,error_message:"Счёт недействителен или оплата недоступна. Создай новый счёт."};
+  if(id&&starsPacks(env).length&&q.from&&!q.from.is_bot){
+    const checked=await ledger(env,"stars:checkout",{id,uid:String(q.from.id),currency:q.currency,stars:q.total_amount,query:q.id});
+    if(checked.ok){response.ok=true;delete response.error_message;}
+  }
+  const sent=await tg(env,"answerPreCheckoutQuery",response,AbortSignal.timeout(6000));
+  if(!sent?.ok)throw Error("checkout response failed");
+}
 async function handleCallback(cb, env) {
-  const chatId = cb.message && cb.message.chat ? cb.message.chat.id : cb.from.id;
   await tg(env, "answerCallbackQuery", { callback_query_id: cb.id });
-  const m = String(cb.data || "").match(/^buy:(\d+)$/);
-  if (!m) return;
-  return sendInvoiceRub(env, chatId, Number(m[1]), "");
+  if(!cb.from||cb.from.is_bot||cb.message?.chat?.type!=="private"||cb.message.chat.id!==cb.from.id)return;
+  const m=String(cb.data||"").match(/^stars:(\d+)$/);
+  if(m)return sendStarsInvoice(env,cb.from.id,Number(m[1]));
+  if(/^buy:\d+$/.test(String(cb.data||"")))return sendPacks(env,cb.from.id);
 }
-
 async function handlePayment(m,env,origin) {
-  const sp=m.successful_payment,uid=String(m.from?m.from.id:m.chat.id);
+  if(m.chat.type!=="private"||!m.from||m.from.is_bot||m.chat.id!==m.from.id)return;
+  const sp=m.successful_payment,uid=String(m.from.id);
+  if(sp.currency==="XTR"){
+    const id=parseInvoice(sp.invoice_payload);
+    if(!id)return;
+    // Previously checked-out orders settle even if new purchases are now paused.
+    const r=await ledger(env,"stars:paid",{id,uid,currency:sp.currency,stars:sp.total_amount,charge:sp.telegram_payment_charge_id,seed:await seed(env,uid)});
+    if(!r.ok){console.error("Stars receipt requires reconciliation",r.reason);return;}
+    if(!r.duplicate)try{await say(env,m.chat.id,"Оплата зачислена. Баланс: "+r.balance+" ₽.",origin);}catch{console.error("Stars receipt notification failed");}
+    return;
+  }
   // Accept only already completed legacy RUB invoices; do not create new ones.
   if(sp.invoice_payload!=="topup" || sp.currency!=="RUB" || !Number.isSafeInteger(sp.total_amount) || sp.total_amount%100!==0 || !sp.telegram_payment_charge_id) return;
   const rub=sp.total_amount/100;
