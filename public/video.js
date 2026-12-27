@@ -94,8 +94,4 @@
 
   navs[3].addEventListener("click", render);
   navs.forEach(function(n,i){if(i!==3)n.addEventListener("click",function(){setFile(null);});});
-  document.querySelectorAll("main .vid[data-effect]").forEach(function(b){
-    b.addEventListener("click",function(){previewEffect(b.dataset.effect,true);});
-  });
-  var all=$("#allVideo");if(all)all.addEventListener("click",function(){navs[3].click();});
 })();
