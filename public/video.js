@@ -85,7 +85,7 @@
       var r = await fetch("/api/video", { method: "POST", headers: { "X-Telegram-Init-Data": tg.initData, "X-Generation-Id": crypto.randomUUID() }, body: d });
       var a = await r.json().catch(function () { return {}; });
       if (!r.ok) throw new Error(a.error || "Ошибка");
-      st.textContent = "Запрос принят! Следи за статусом в Истории.";
+      st.textContent = "Запрос принят в очередь! Следи за статусом в Истории.";
     } catch (e) {
       st.textContent = "Не получилось: " + e.message;
     }

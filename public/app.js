@@ -154,9 +154,10 @@
       if(!jobs.length){target.textContent="Нет задач по выбранным фильтрам.";return;}
       jobs.forEach(function(j){
         var card=document.createElement("div");card.className="card job-card";card.dataset.status=j.status;
-        var title=document.createElement("b");title.textContent=(j.media==="video"?"Видео":"Фото")+" · "+({starting:"Принято",running:"В работе",succeeded:"Готово",failed:"Не удалось"}[j.status]||j.status);
+        var title=document.createElement("b");title.textContent=(j.media==="video"?"Видео":"Фото")+" · "+({preparing:"Подготовка",queued:"В очереди",starting:"Запуск",running:"В работе",uncertain:"Требует проверки",succeeded:"Готово",failed:"Не удалось"}[j.status]||j.status);
         card.appendChild(title);
         var date=document.createElement("p");date.className="pgd";date.textContent=new Date(j.ts).toLocaleString("ru-RU");card.appendChild(date);
+        if(j.status==="uncertain"){var note=document.createElement("p");note.className="pgd";note.textContent="Не запускай повторно: задача требует сверки с поставщиком. Напиши в поддержку.";card.appendChild(note);}
         if(j.status==="succeeded"){
           var btn=document.createElement("button");btn.className="pb main";btn.textContent="Открыть файл";
           btn.onclick=async function(){btn.disabled=true;try{

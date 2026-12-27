@@ -1,5 +1,8 @@
 // One globally coordinated Durable Object for monetary state. No KV read-modify-write.
 export const BONUS_RULES = Object.freeze({ start: 1, perFriend: 1, maxFriends: 10, dailyFree: 50 });
+export const QUEUE_RULES = Object.freeze({ maxPending:100, defaultConcurrent:3, maxConcurrent:5, maxAttempts:4, prepareMs:5*60_000, queueMs:30*60_000, startMs:2*60_000, runningMs:60*60_000 });
+const nonterminal = j => ["preparing","queued","starting","running","uncertain"].includes(j.status);
+const inFlight = j => ["starting","running","uncertain"].includes(j.status);
 export class GenerationLedger {
   constructor(state, env) { this.storage = state.storage; this.env = env; }
   async fetch(request) {
@@ -33,9 +36,22 @@ export class GenerationLedger {
       const putJob = async j => {
         await tx.put("job:" + j.id, j);
         await tx.put("hist:" + j.uid + ":" + String(j.ts).padStart(15,"0") + ":" + j.id, j);
-        if (j.status === "starting" || j.status === "running") await tx.put("pending:" + j.id,j);
+        if (nonterminal(j)) await tx.put("pending:" + j.id,j);
         else await tx.delete("pending:" + j.id);
       };
+      if (cmd === "claim") {
+        const configured=Number(this.env?.MAX_CONCURRENT_GENERATIONS);
+        const limit=Number.isInteger(configured)&&configured>=1&&configured<=QUEUE_RULES.maxConcurrent?configured:QUEUE_RULES.defaultConcurrent;
+        const jobs=[...(await tx.list({prefix:"pending:",limit:QUEUE_RULES.maxPending})).values()];
+        if(jobs.filter(inFlight).length>=limit)return null;
+        const j=jobs.filter(j=>j.status==="queued"&&(j.nextAttempt||0)<=now&&now-j.ts<QUEUE_RULES.queueMs).sort((a,b)=>a.ts-b.ts||a.id.localeCompare(b.id))[0];
+        if(!j)return null;
+        const payload=await tx.get("payload:"+j.id);
+        if(!payload)throw Error("missing queue payload");
+        j.status="starting";j.started=now;j.attempt=(j.attempt||0)+1;
+        await putJob(j);
+        return {...j,payload};
+      }
       if (cmd === "user") return readUser(a.uid, a.seed);
       if (cmd === "credit") {
         if (!Number.isSafeInteger(a.amount) || a.amount <= 0 || !a.key) throw Error("credit");
@@ -70,6 +86,7 @@ export class GenerationLedger {
         if (active >= 2 || now-last < 5000 || daily >= 25) return {ok:false,reason:"rate"};
         const globalKey = "daily:" + day, global = Number(await tx.get(globalKey)||0);
         if (global >= 100) return {ok:false,reason:"rate"};
+        if((await tx.list({prefix:"pending:",limit:QUEUE_RULES.maxPending})).size>=QUEUE_RULES.maxPending)return {ok:false,reason:"queue_full"};
         let kind = "paid", cost = a.price;
         const freeKey = "free:" + day, used = Number(await tx.get(freeKey)||0);
         if (a.admin) {kind="admin";cost=0;}
@@ -81,7 +98,7 @@ export class GenerationLedger {
         else if (user.bal>=cost) user.bal-=cost;
         else return {ok:false,reason:"none"};
         await save(a.uid,user);
-        const job={id:a.id,uid:a.uid,kind,cost,media:a.media,day,status:"starting",ts:now};
+        const job={id:a.id,uid:a.uid,kind,cost,media:a.media,day,status:"preparing",ts:now};
         await putJob(job);
         await tx.put("active:"+a.uid,active+1); await tx.put("last:"+a.uid,now);
         await tx.put(dailyKey,daily+1);await tx.put(globalKey,global+1);
@@ -90,14 +107,35 @@ export class GenerationLedger {
       const j = await tx.get("job:" + a.id);
       if (!j || (a.uid && j.uid !== a.uid)) return null;
       if (cmd === "get") return j;
+      if (cmd === "enqueue") {
+        if(j.status!=="preparing")return j;
+        const payload=a.payload;
+        if(!payload||!["banana_pro","kling_pro"].includes(payload.model)||!payload.settings||JSON.stringify(payload).length>20_000)throw Error("queue payload");
+        if((j.media==="photo")!==(payload.model==="banana_pro"))throw Error("media mismatch");
+        await tx.put("payload:"+j.id,payload);
+        j.status="queued";j.nextAttempt=now;await putJob(j);return j;
+      }
+      if (cmd === "retry") {
+        if(j.status!=="starting"||j.attempt!==a.attempt)return j;
+        if(j.attempt>=QUEUE_RULES.maxAttempts)throw Error("retry exhausted");
+        j.status="queued";j.nextAttempt=now+Math.min(120_000,30_000*2**(j.attempt-1));await putJob(j);return j;
+      }
+      if (cmd === "uncertain") {
+        if(!["starting","running"].includes(j.status)||j.status!==a.expectedStatus||j.attempt!==a.attempt)return j;
+        j.status="uncertain";await tx.delete("payload:"+j.id);await putJob(j);return j;
+      }
       if (cmd === "attach") {
-        if (j.status !== "starting") return j;
+        if (j.status !== "starting" || j.attempt!==a.attempt) return j;
         if (typeof a.remote !== "string" || !a.remote) throw Error("remote");
-        j.remote=a.remote; j.status="running"; await putJob(j); return j;
+        j.remote=a.remote; j.status="running";j.runningSince=now;await tx.delete("payload:"+j.id); await putJob(j); return j;
       }
       if (cmd === "settle") {
         if (!["failed","succeeded"].includes(a.status)) throw Error("status");
-        if (j.status!=="running" && j.status!=="starting") return j;
+        if(!nonterminal(j))return j;
+        if(a.expectedStatus&&j.status!==a.expectedStatus)return j;
+        if(a.attempt!=null&&j.attempt!==a.attempt)return j;
+        if(j.status==="uncertain"&&!a.reconciled)return j;
+        if(a.status==="succeeded"&&!["running","uncertain"].includes(j.status))return j;
         const {user}=await readUser(j.uid);
         if (a.status==="failed") {
           if(j.kind==="paid") user.bal+=j.cost;
@@ -120,7 +158,7 @@ export class GenerationLedger {
             await save(inviterId,inviter);
           }
         }
-        j.status=a.status;j.finished=now;
+        j.status=a.status;j.finished=now;await tx.delete("payload:"+j.id);
         await tx.put("active:"+j.uid,Math.max(0,Number(await tx.get("active:"+j.uid)||0)-1));
         await putJob(j);
         // Delivery hint only for the transition, never replayed on duplicate settles.

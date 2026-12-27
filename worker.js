@@ -1,4 +1,4 @@
-import { GenerationLedger, BONUS_RULES } from "./ledger.js";
+import { GenerationLedger, BONUS_RULES, QUEUE_RULES } from "./ledger.js";
 export { GenerationLedger };
 const BOT_USERNAME = "AI_Bratishka_AI_bot";
 const CYHUB = "https://api.cyhub.ai/v1";
@@ -25,10 +25,10 @@ export default {
     if (request.method === "GET" && path === "/") {
       return env.ASSETS.fetch(new Request(new URL("/index.html", request.url), request));
     }
-    if (request.method === "POST" && path === "/api/generate") return generateApi(request, env);
+    if (request.method === "POST" && path === "/api/generate") return generateApi(request, env, ctx);
     if (request.method === "GET" && path === "/api/task") return taskApi(request, env);
     if (request.method === "GET" && path === "/api/history") return historyApi(request, env);
-    if (request.method === "POST" && path === "/api/video") return videoApi(request, env);
+    if (request.method === "POST" && path === "/api/video") return videoApi(request, env, ctx);
     if (request.method === "POST" && path === "/api/support") return supportApi(request, env);
     if (request.method === "POST" && path === "/api/sendfile") return sendFileApi(request, env);
     if (request.method === "GET" && path === "/api/support") return supportThread(request, env);
@@ -92,7 +92,11 @@ async function takeSlot(env, uid, price, media, id, requireFree = false) {
   return ledger(env,"reserve",{uid:String(uid),price,media,id,requireFree,admin:!!isAdmin(env,uid),seed:await seed(env,uid)});
 }
 async function refund(env, uid, slot) {
-  if (slot?.ok && slot.job) await ledger(env,"settle",{id:slot.job.id,uid:String(uid),status:"failed"});
+  if(!slot?.ok||!slot.job)return false;
+  try{
+    const j=await ledger(env,"settle",{id:slot.job.id,uid:String(uid),status:"failed",expectedStatus:"preparing"});
+    return j?.status==="failed";
+  }catch(e){console.error("reservation reconciliation required:",slot.job.id);return false;}
 }
 function requestId(request) {
   const value=request.headers.get("X-Generation-Id")||"";
@@ -100,6 +104,7 @@ function requestId(request) {
 }
 function slotMessage(slot) {
   if (slot.reason === "free_empty") return "Бесплатная попытка уже использована. Обнови баланс и выбери условия заново. Деньги не списаны.";
+  if (slot.reason === "queue_full") return "Очередь заполнена. Попробуй позже. Деньги не списаны.";
   if (slot.reason === "rate") return "Лимит запросов достигнут. Попробуй позже.";
   if (slot.reason === "duplicate") return "Этот запрос уже принят. Проверь историю.";
   if (slot.reason === "config") return "Лимиты ещё не настроены. Попробуй позже.";
@@ -147,6 +152,13 @@ async function handleUpdate(update, env, origin) {
       await tg(env, "sendMessage", { chat_id: Number(mm[1]), text: "Поддержка AI Bratishka:\n" + text });
       return tg(env, "sendMessage", { chat_id: chatId, text: "Отправлено ✅" });
     }
+  }
+
+  if (isAdmin(env,uid) && m.chat.type==="private" && m.from && /^\/queue(?:@AI_Bratishka_AI_bot)?$/i.test(text)) {
+    const jobs=await ledger(env,"pending");
+    const counts={preparing:0,queued:0,starting:0,running:0,uncertain:0};
+    for(const j of jobs)if(Object.hasOwn(counts,j.status))counts[j.status]++;
+    return say(env,chatId,"Очередь генераций: "+jobs.length+" / "+QUEUE_RULES.maxPending+"\nПодготовка: "+counts.preparing+"\nВ очереди: "+counts.queued+"\nЗапуск: "+counts.starting+"\nВ работе: "+counts.running+"\nТребуют проверки: "+counts.uncertain,origin);
   }
 
   if (isAdmin(env, uid) && text.startsWith("/grant")) {
@@ -204,28 +216,52 @@ async function cyFail(r) {
     if (j && j.error) { code = j.error.code || code; message = j.error.message || ""; }
   } catch (e) {}
   const err = new Error(code + ": " + message);
-  err.code = code;
+  err.code = code;err.status=r.status;
   return err;
 }
 
-async function startPhoto(env, prompt, photos, ratio, quality, id) {
-  const settings = { model: "nano-banana-3", prompt, size: ratio, resolution: quality || "1K" };
-  if (photos.length) {
-    const urls = [];
-    for (const ph of photos) urls.push(await uploadFile(env, ph));
-    settings.image_urls = urls;
+async function preparePhoto(env,prompt,photos,ratio,quality) {
+  const settings={model:"nano-banana-3",prompt,size:ratio,resolution:quality||"1K"};
+  if(photos.length){settings.image_urls=[];for(const ph of photos)settings.image_urls.push(await uploadFile(env,ph));}
+  return {model:"banana_pro",settings};
+}
+function wakeQueue(env,ctx){
+  if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(dispatchOne(env).catch(e=>console.error("queue wake:",e.message)));
+}
+async function dispatchOne(env){
+  if(env.PREVIEW_MODE==="1"||env.GENERATION_ENABLED!=="1"||!env.LEDGER||!env.CYHUB_API_KEY)return;
+  const j=await ledger(env,"claim");
+  if(!j)return;
+  const fence={id:j.id,attempt:j.attempt};
+  let remote;
+  try{
+    const r=await cy(env,"/tasks",{method:"POST",signal:AbortSignal.timeout(20_000),headers:{"Content-Type":"application/json","Idempotency-Key":j.id},body:JSON.stringify(j.payload)});
+    if(!r.ok)throw await cyFail(r);
+    remote=(await r.json()).id;
+    if(typeof remote!=="string"||!remote||remote.length>256)throw Error("missing provider task id");
+  }catch(e){
+    // Retry only explicitly rejected capacity responses, never a request with an uncertain outcome.
+    if(e.status===429&&e.code==="too_many_active"&&j.attempt<QUEUE_RULES.maxAttempts){
+      await ledger(env,"retry",fence);return;
+    }
+    if((e.status===429&&e.code==="too_many_active")||e.code==="insufficient_funds"&&e.status>=400&&e.status<500||[400,401,403,422].includes(e.status)){
+      await ledger(env,"settle",{...fence,status:"failed",expectedStatus:"starting"});return;
+    }
+    await ledger(env,"uncertain",{...fence,expectedStatus:"starting"});
+    console.error("provider submission requires reconciliation:",j.id);return;
   }
-  const r = await cy(env, "/tasks", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Idempotency-Key": id },
-    body: JSON.stringify({ model: "banana_pro", settings }),
-  });
-  if (!r.ok) throw await cyFail(r);
-  return (await r.json()).id;
+  // An attach failure must not submit or refund the external task again.
+  try{
+    const attached=await ledger(env,"attach",{...fence,uid:j.uid,remote});
+    if(attached?.status!=="running")throw Error("not attached");
+  }catch(e){
+    try{const again=await ledger(env,"attach",{...fence,uid:j.uid,remote});if(again?.status!=="running")throw Error("not attached");}
+    catch(e2){console.error("provider task attachment requires reconciliation:",j.id,remote);}
+  }
 }
 
 /* ---------- API для приложения ---------- */
-async function generateApi(request, env) {
+async function generateApi(request, env, ctx) {
   if (env.PREVIEW_MODE === "1" || env.GENERATION_ENABLED !== "1" || !env.LEDGER) return Response.json({error:"Генерация отключена в тестовой версии."},{status:503});
   if (!env.BOT_TOKEN) return Response.json({ error: "Не настроена проверка Telegram" }, { status: 503 });
   if (!env.CYHUB_API_KEY) return Response.json({ error: "Генерация ещё не настроена" }, { status: 503 });
@@ -264,15 +300,19 @@ async function generateApi(request, env) {
     if (requireFree && quality !== "1K") return Response.json({error:"Бесплатная попытка доступна только для фото 1K."},{status:400});
     slot = await takeSlot(env, uid, PHOTO_PRICES[quality], "photo", requestId(request), requireFree);
     if (!slot.ok) {
+      if(slot.reason==="duplicate"&&slot.job)return Response.json({task:slot.job.id,status:slot.job.status});
       return Response.json({ error: slotMessage(slot) }, { status: slot.reason === "config" ? 503 : 429 });
     }
 
-        const remote = await startPhoto(env, prompt, files, ratio, quality, slot.job.id);
-    await ledger(env,"attach",{id:slot.job.id,uid,remote});
-    return Response.json({ task: slot.job.id, left: slot.left });
+    const payload=await preparePhoto(env,prompt,files,ratio,quality);
+    const queued=await ledger(env,"enqueue",{id:slot.job.id,uid,payload});
+    if(queued?.status!=="queued")throw Error("enqueue failed");
+    wakeQueue(env,ctx);
+    return Response.json({task:slot.job.id,status:"queued",left:slot.left});
   } catch (e) {
     console.error("generate error:", e.message);
-    await refund(env, uid, slot);
+    const refunded=await refund(env,uid,slot);
+    if(!slot||slot.ok&&!refunded)return Response.json({error:"Статус запроса уточняется. Проверь Историю, не запускай повторно."},{status:503});
     const c = e.code || "";
     if (c === "insufficient_funds") return Response.json({ error: "Сервис временно недоступен. Деньги не списаны." }, { status: 503 });
     if (c === "too_many_active") return Response.json({ error: "Сейчас много запросов. Попробуй через минуту. Деньги не списаны." }, { status: 429 });
@@ -281,28 +321,26 @@ async function generateApi(request, env) {
 }
 
 async function inspectJob(env,j) {
-  if (!j.remote) {
-    if (Date.now()-j.ts>15*60*1000 && j.status==="starting") return ledger(env,"settle",{id:j.id,status:"failed"});
-    return j;
+  if(!["running","uncertain"].includes(j.status)||!j.remote)return j;
+  const fence={id:j.id,attempt:j.attempt,expectedStatus:j.status,reconciled:j.status==="uncertain"};
+  if(j.status==="running"&&Date.now()-(j.runningSince||j.ts)>QUEUE_RULES.runningMs){
+    console.error("provider task timeout requires reconciliation:",j.id);
+    return ledger(env,"uncertain",fence);
   }
-  if (j.status==="failed" || j.status==="succeeded") return j;
-  if (Date.now()-j.ts>60*60*1000) return ledger(env,"settle",{id:j.id,status:"failed"});
-  const r=await cy(env,"/tasks/"+encodeURIComponent(j.remote));
-  if(!r.ok) return j;
+  const r=await cy(env,"/tasks/"+encodeURIComponent(j.remote),{signal:AbortSignal.timeout(15_000)});
+  if(!r.ok)return j;
   const t=await r.json();
-  if (["failed","cancelled"].includes(t.status)) return ledger(env,"settle",{id:j.id,status:"failed"});
-  if (t.status==="succeeded") {
+  if(["failed","cancelled"].includes(t.status))return ledger(env,"settle",{...fence,status:"failed"});
+  if(t.status==="succeeded"){
     const art=t.result?.artifacts?.[0];
-    if(!art) return ledger(env,"settle",{id:j.id,status:"failed"});
-    // Confirm the artifact can be retrieved before finalizing a charge.
-    const f=await cy(env,"/tasks/"+encodeURIComponent(j.remote)+"/artifacts/"+encodeURIComponent(art.index));
-    if(!f.ok) return j;
+    if(!art)return j; // Provider may publish the artifact later.
+    const f=await cy(env,"/tasks/"+encodeURIComponent(j.remote)+"/artifacts/"+encodeURIComponent(art.index),{signal:AbortSignal.timeout(15_000)});
+    if(!f.ok)return j;
     await f.body?.cancel();
-    const settled = await ledger(env,"settle",{id:j.id,status:"succeeded"});
-    if (settled?.awardedTo) {
-      // The ledger grants the bonus atomically; notification is best effort.
-      try { await tg(env,"sendMessage",{chat_id:settled.awardedTo,text:"🎉 Друг создал первую работу! Тебе +1 бесплатное фото 1K."}); }
-      catch(e) { console.warn("referral notification failed"); }
+    const settled=await ledger(env,"settle",{...fence,status:"succeeded"});
+    if(settled?.awardedTo){
+      try{await tg(env,"sendMessage",{chat_id:settled.awardedTo,text:"🎉 Друг создал первую работу! Тебе +1 бесплатное фото 1K."});}
+      catch(e){console.warn("referral notification failed");}
     }
     return settled;
   }
@@ -316,14 +354,15 @@ async function taskApi(request, env) {
   if(!/^[A-Za-z0-9-]{16,80}$/.test(id)) return Response.json({error:"bad id"},{status:400});
   let j=await ledger(env,"get",{id,uid});
   if(!j) return Response.json({error:"not found"},{status:404});
-  j=await inspectJob(env,j);
+  // The bounded scheduler polls providers; clients only read durable status.
+  if(j.status==="uncertain")return Response.json({status:"uncertain",message:"Задача проверяется поддержкой. Не запускай её повторно."});
   if(j.status==="failed") return Response.json({status:"failed",error:"Генерация не удалась. Средства возвращены."});
   if(j.status!=="succeeded") return Response.json({status:j.status});
-  const r=await cy(env,"/tasks/"+encodeURIComponent(j.remote));
+  const r=await cy(env,"/tasks/"+encodeURIComponent(j.remote),{signal:AbortSignal.timeout(15_000)});
   if(!r.ok) return Response.json({status:"succeeded",error:"Файл временно недоступен."});
   const t=await r.json(), art=t.result?.artifacts?.[0];
   if(!art) return Response.json({status:"succeeded",error:"Файл недоступен."});
-  const f=await cy(env,"/tasks/"+encodeURIComponent(j.remote)+"/artifacts/"+encodeURIComponent(art.index));
+  const f=await cy(env,"/tasks/"+encodeURIComponent(j.remote)+"/artifacts/"+encodeURIComponent(art.index),{signal:AbortSignal.timeout(15_000)});
   if(!f.ok) return Response.json({status:"succeeded",error:"Файл временно недоступен."});
   return new Response(f.body,{headers:{"Content-Type":f.headers.get("Content-Type")||(j.media==="video"?"video/mp4":"image/jpeg"),"Cache-Control":"no-store"}});
 }
@@ -400,12 +439,12 @@ const VIDEO_PROMPTS = {
 async function uploadFile(env, blob) {
   const fd = new FormData();
   fd.append("file", blob, "photo.jpg");
-  const up = await cy(env, "/files", { method: "POST", body: fd });
+  const up = await cy(env, "/files", { method: "POST", body: fd, signal:AbortSignal.timeout(60_000) });
   if (!up.ok) throw await cyFail(up);
-  return (await up.json()).url;
+  const url=(await up.json()).url;if(typeof url!=="string"||!url.startsWith("https://")||url.length>4096)throw Error("invalid upload reference");return url;
 }
 
-async function videoApi(request,env) {
+async function videoApi(request,env,ctx) {
   if (env.PREVIEW_MODE==="1" || env.GENERATION_ENABLED!=="1" || !env.LEDGER) return Response.json({error:"Генерация отключена в тестовой версии."},{status:503});
   if(!env.BOT_TOKEN || !env.CYHUB_API_KEY || !env.LIMITS) return Response.json({error:"Видео ещё не настроено"},{status:503});
   const uid=await verifyTelegram(request.headers.get("X-Telegram-Init-Data"),env.BOT_TOKEN);
@@ -418,24 +457,39 @@ async function videoApi(request,env) {
     const effect=String(data.get("effect")||""),prompt=Object.hasOwn(VIDEO_PROMPTS,effect)?VIDEO_PROMPTS[effect]:null,photo=data.get("input_image_0");
     if(!prompt||!photo||typeof photo.arrayBuffer!=="function"||photo.size<1||photo.size>MAX_IMAGE||!TYPES.includes(photo.type)) return Response.json({error:"Выбери эффект и загрузи JPG, PNG или WEBP."},{status:400});
     slot=await takeSlot(env,uid,PRICE_VIDEO,"video",requestId(request));
-    if(!slot.ok) return Response.json({error:slotMessage(slot)},{status:429});
+    if(!slot.ok){
+      if(slot.reason==="duplicate"&&slot.job)return Response.json({ok:true,task:slot.job.id,status:slot.job.status});
+      return Response.json({error:slotMessage(slot)},{status:429});
+    }
     const url=await uploadFile(env,new Blob([await photo.arrayBuffer()],{type:photo.type}));
-    const r=await cy(env,"/tasks",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":slot.job.id},body:JSON.stringify({model:"kling_pro",settings:{model_version:"v4.0-flash",prompt,start_frame:[url],length:5,quality:"720p"}})});
-    if(!r.ok) throw await cyFail(r);
-    const remote=(await r.json()).id;
-    await ledger(env,"attach",{id:slot.job.id,uid,remote});
-    return Response.json({ok:true,task:slot.job.id});
+    const payload={model:"kling_pro",settings:{model_version:"v4.0-flash",prompt,start_frame:[url],length:5,quality:"720p"}};
+    const queued=await ledger(env,"enqueue",{id:slot.job.id,uid,payload});
+    if(queued?.status!=="queued")throw Error("enqueue failed");
+    wakeQueue(env,ctx);
+    return Response.json({ok:true,task:slot.job.id,status:"queued"});
   } catch(e) {
     console.error("video error:",e.message);
-    await refund(env,uid,slot);
-    return Response.json({error:"Не удалось запустить видео. Проверь историю и баланс."},{status:500});
+    const refunded=await refund(env,uid,slot);
+    return Response.json({error:!slot||slot.ok&&!refunded?"Статус запроса уточняется. Проверь Историю, не запускай повторно.":"Не удалось подготовить видео. Проверь историю и баланс."},{status:503});
   }
 }
 async function processJobs(env) {
-  if(env.PREVIEW_MODE==="1" || env.GENERATION_ENABLED!=="1" || !env.LEDGER) return;
-  for(const j of await ledger(env,"pending")){
-    try { await inspectJob(env,j); } catch(e){console.error("job reconciliation:",e.message);}
+  if(env.PREVIEW_MODE==="1"||env.GENERATION_ENABLED!=="1"||!env.LEDGER||!env.CYHUB_API_KEY)return;
+  const now=Date.now(),jobs=await ledger(env,"pending");
+  // Bounded batch: at most 5 status checks, 5 expiry transitions, 3 dispatches per tick.
+  const expired=jobs.filter(j=>(j.status==="preparing"&&now-j.ts>=QUEUE_RULES.prepareMs)||(j.status==="queued"&&now-j.ts>=QUEUE_RULES.queueMs)||(j.status==="starting"&&now-(j.started||j.ts)>=QUEUE_RULES.startMs)).slice(0,5);
+  for(const j of expired){
+    try{
+      if(j.status==="starting"){
+        await ledger(env,"uncertain",{id:j.id,attempt:j.attempt,expectedStatus:"starting"});
+        console.error("stale dispatch requires reconciliation:",j.id);
+      }else await ledger(env,"settle",{id:j.id,status:"failed",expectedStatus:j.status});
+    }catch(e){console.error("queue expiry:",e.message);}
   }
+  for(const j of jobs.filter(j=>j.status==="running"||(j.status==="uncertain"&&j.remote)).slice(0,5)){
+    try{await inspectJob(env,j);}catch(e){console.error("job reconciliation:",e.message);}
+  }
+  for(let n=0;n<3;n++)await dispatchOne(env);
 }
 
 async function supportApi(request, env) {

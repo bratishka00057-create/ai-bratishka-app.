@@ -108,14 +108,15 @@ $("go").onclick=async function(){
 if(busy)return;var t=$("prompt").value.trim(),st=$("status");
 if(!t){st.textContent="Напиши, что нужно создать или изменить.";return}
 if(!tg||!tg.initData){st.textContent="Открой студию через Telegram-бота.";return}
-busy=true;this.disabled=true;$("result").style.display="none";$("acts").hidden=true;st.textContent="✨ Создаю… это займёт до минуты";
+busy=true;this.disabled=true;$("result").style.display="none";$("acts").hidden=true;st.textContent="✨ Отправляю запрос…";
 try{var d=new FormData(),p=t;
 if(file){p="Edit the supplied photograph. Preserve the person's identity, face, hairstyle, body proportions and clothing. Change only what the user requests. Photorealistic. User instruction: "+t;var r=await prep(file);d.append("input_image_0",r.blob,"photo.jpg");d.append("width",r.w);d.append("height",r.h)}else{d.append("width","1024");d.append("height","1024")}
 d.append("prompt",p);
 var res=await fetch("/api/generate",{method:"POST",headers:{"X-Telegram-Init-Data":tg.initData,"X-Generation-Id":crypto.randomUUID()},body:d}),a=await res.json();
+if(a.queued){st.textContent=a.message||"Запрос принят. Следи за статусом в Истории.";}else{
 if(!res.ok||!a.image)throw new Error(a.error||"Ошибка генерации");
 var bin=atob(a.image),u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
-blob=new Blob([u],{type:"image/png"});$("result").src=URL.createObjectURL(blob);$("result").style.display="block";$("acts").hidden=false;st.textContent="✨ Готово!"
+blob=new Blob([u],{type:"image/png"});$("result").src=URL.createObjectURL(blob);$("result").style.display="block";$("acts").hidden=false;st.textContent="✨ Готово!"}
 }catch(e){st.textContent="Не получилось: "+e.message}
 busy=false;this.disabled=false};
 $("dl").onclick=function(){if(!blob)return;var l=document.createElement("a");l.href=URL.createObjectURL(blob);l.download="AI-Bratishka.png";document.body.appendChild(l);l.click();l.remove()};

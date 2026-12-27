@@ -89,14 +89,18 @@
     var a;
     try { a = await r.clone().json(); } catch (e) { return r; }
     if (!r.ok || !a.task) return r;
+    var initial=$("#status");if(initial&&a.status==="queued")initial.textContent="Запрос в очереди. Следи за статусом в Истории.";
     var t0 = Date.now();
     while (Date.now() - t0 < 180000) {
-      await sleep(3500);
+      await sleep(6000);
       var s;
       try { s = await f0("/api/task?id=" + encodeURIComponent(a.task), { headers: hdr }); } catch (e) { continue; }
       var ct = s.headers.get("Content-Type") || "";
       if (ct.indexOf("application/json") === 0) {
         var j = await s.json().catch(function () { return {}; });
+        var status=$("#status");
+        if(status&&["preparing","queued","starting","running"].includes(j.status))status.textContent=({preparing:"Подготовка фото…",queued:"Запрос в очереди. Следи за статусом в Истории.",starting:"Запускаем генерацию…",running:"Нейросеть создаёт фото…"})[j.status];
+        if(j.status==="uncertain")return json({queued:true,message:"Задача требует сверки с поставщиком. Не запускай повторно — проверь Историю или напиши в поддержку."},202);
         if (j.status === "failed") return json({ error: j.error || "Не удалось создать изображение." }, 500);
         if (j.status === "succeeded" && j.error) return json({error:j.error+" Проверь Историю."}, 503);
         continue;
@@ -105,6 +109,6 @@
       var blob = await s.blob();
       return json({ image: await b64(blob), left: a.left });
     }
-    return json({ error: "Создание заняло слишком долго. Проверь Историю чуть позже или попробуй снова." }, 504);
+    return json({queued:true,message:"Запрос принят и может ещё выполняться. Проверь Историю чуть позже, не запускай повторно."},202);
   };
 })();
