@@ -1,3 +1,4 @@
+import {backupStatus} from "./backup.js";
 // Conservative allocation guard; these are configured upper estimates, not provider invoices.
 const TOTAL="budget:v1:total",PAUSE="budget:v1:pause",ALERT="budget:v1:alert";
 const dailyKey=day=>"budget:v1:day:"+day;
@@ -52,6 +53,12 @@ export async function claimAlert(tx,env,day,now,queue,completed){
   if(queue.uncertain>0)codes.push("uncertain");
   if(Object.values(queue).reduce((a,v)=>a+v,0)>=80)codes.push("backlog");
   if(completed===false)codes.push("scheduler_error");
+  if(env.BACKUP_ENABLED==="1"){
+    const backup=await backupStatus(tx,env);
+    if(!backup.configured)codes.push("backup_config");
+    else if(backup.lastError)codes.push("backup_error");
+    else if((!backup.lastSuccess&&!backup.inProgress)||(backup.lastSuccess&&now-backup.lastSuccess>36*60*60_000)||(backup.inProgress&&backup.lastAttempt&&now-backup.lastAttempt>15*60_000))codes.push("backup_stale");
+  }
   const old=await tx.get(ALERT)||{},signature=codes.join(",");
   // One attempted notification per 30 minutes. Unchanged issues repeat at most every 6 hours.
   if(!codes.length){if(old.signature)await tx.put(ALERT,{...old,signature:""});return null;}

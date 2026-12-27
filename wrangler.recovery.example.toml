@@ -1,0 +1,24 @@
+# DOCUMENTATION ONLY. Use a fresh private Worker and new namespace after owner approval.
+# Never deploy this file as the main or public preview Worker.
+name = "ai-bratishka-recovery-isolated"
+main = "recovery-worker.js"
+compatibility_date = "2026-11-15"
+workers_dev = false
+preview_urls = false
+[vars]
+PREVIEW_MODE = "1"
+RECOVERY_MODE = "1"
+GENERATION_ENABLED = "0"
+MEDIA_STORAGE_ENABLED = "0"
+BACKUP_ENABLED = "0"
+BACKUP_RESTORE_ENABLED = "0"
+# Set BACKUP_SCOPE, BACKUP_KEY_ID and BACKUP_RESTORE_DAY explicitly.
+# BACKUP_KEY must be configured as a secret, never in TOML.
+# Add the private backup bucket binding BACKUP_STORE only after approval.
+# No cron by default, no bot/provider credentials, no legacy KV or media binding.
+[[durable_objects.bindings]]
+name = "LEDGER"
+class_name = "GenerationLedger"
+[[migrations]]
+tag = "recovery-v1"
+new_sqlite_classes = ["GenerationLedger"]

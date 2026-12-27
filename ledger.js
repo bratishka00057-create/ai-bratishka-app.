@@ -1,3 +1,4 @@
+import {runBackup,backupStatus,restoreIsolated,verifyIsolated,RECOVERY_FLAG} from "./backup.js";
 import {supportCommand} from "./support.js";
 import {budgetConfig,budgetStatus,budgetClosed,allocateBudget,latchBudget,claimAlert,finishAlert,alertStatus} from "./budget.js";
 import {mediaCommand} from "./media.js";
@@ -48,6 +49,11 @@ export class GenerationLedger {
   }
   async run(cmd, a) {
     const now = a.now || Date.now(), day = new Date(now).toISOString().slice(0, 10);
+    if(cmd==="backup:restore")return restoreIsolated(this.storage,this.env,a.day,now);
+    if(cmd==="backup:verify")return verifyIsolated(this.storage,this.env);
+    // Restored state is fenced even if recovery environment flags are removed.
+    if(this.env?.RECOVERY_MODE==="1"||await this.storage.get(RECOVERY_FLAG))throw Error("isolated recovery ledger");
+    if(cmd==="backup:run")return runBackup(this.storage,this.env,now);
     const validUid = v => /^\d{1,20}$/.test(String(v));
     if (cmd === "pending") {
       const rows = await this.storage.list({ prefix: "pending:", limit: 100 });
@@ -86,7 +92,7 @@ export class GenerationLedger {
         const total=await tx.get(metricsKey);
         const daily=await tx.get(metricsKey+":"+day);
         const freeUsed=Number(await tx.get("free:"+day)||0);
-        return {day,timezone:"UTC",asOf:now,since:total?.since??null,total:total||blankMetrics(),daily:daily||blankMetrics(),queue,acceptedToday:Number(await tx.get("daily:"+day)||0),freeUsedToday:freeUsed,antiAbuse:await abuseStatus(tx,day,freeUsed),dailyLimit:100,freeDailyLimit:BONUS_RULES.dailyFree,pendingLimit:QUEUE_RULES.maxPending,archiveBytes:Number(await tx.get("cloud-total")||0),scheduler:await tx.get("admin:scheduler:v1")||null,budget:await budgetStatus(tx,this.env,day),alert:await alertStatus(tx)};
+        return {day,timezone:"UTC",asOf:now,since:total?.since??null,total:total||blankMetrics(),daily:daily||blankMetrics(),queue,acceptedToday:Number(await tx.get("daily:"+day)||0),freeUsedToday:freeUsed,antiAbuse:await abuseStatus(tx,day,freeUsed),backup:await backupStatus(tx,this.env),dailyLimit:100,freeDailyLimit:BONUS_RULES.dailyFree,pendingLimit:QUEUE_RULES.maxPending,archiveBytes:Number(await tx.get("cloud-total")||0),scheduler:await tx.get("admin:scheduler:v1")||null,budget:await budgetStatus(tx,this.env,day),alert:await alertStatus(tx)};
       }
       const userKey = uid => "user:" + uid;
       const defaults = () => ({ free: BONUS_RULES.start, bal: 0, refs: 0, pendingRefs: 0 });

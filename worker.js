@@ -70,6 +70,9 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
+    if(env.PREVIEW_MODE!=="1"&&env.BACKUP_ENABLED==="1"&&env.LEDGER){
+      ctx.waitUntil(ledger(env,"backup:run").catch(()=>console.error("ledger backup unavailable")));
+    }
     ctx.waitUntil((async()=>{
       let completed=false;
       try{await processJobs(env);completed=true;}catch(e){console.error("jobs error:",e.message);}
@@ -234,7 +237,7 @@ async function notifyOwner(env,completed){
   if(env.PREVIEW_MODE==="1"||env.GENERATION_ENABLED!=="1"||env.ADMIN_ALERTS_ENABLED!=="1"||!env.LEDGER||!env.BOT_TOKEN||!/^\d{1,20}$/.test(String(env.ADMIN_ID||"")))return;
   const a=await ledger(env,"alert:claim",{completed});
   if(!a)return;
-  const labels={config:"Бюджет не настроен: новые генерации заблокированы.",provider_funds:"Поставщик сообщил о нехватке средств: новые генерации остановлены.",provider_auth:"Ошибка авторизации поставщика: новые генерации остановлены.",submission_unknown:"Исход отправки задачи неизвестен: новые генерации остановлены.",paused:"Генерации приостановлены.",limit:"Лимит резерва бюджета исчерпан.",near_limit:"Использовано не менее 80% одного из лимитов резерва.",provider_config:"Поставщик не настроен.",uncertain:"Есть задачи, требующие сверки.",backlog:"Очередь близка к заполнению.",scheduler_error:"Цикл обработчика очереди завершился ошибкой."};
+  const labels={config:"Бюджет не настроен: новые генерации заблокированы.",provider_funds:"Поставщик сообщил о нехватке средств: новые генерации остановлены.",provider_auth:"Ошибка авторизации поставщика: новые генерации остановлены.",submission_unknown:"Исход отправки задачи неизвестен: новые генерации остановлены.",paused:"Генерации приостановлены.",limit:"Лимит резерва бюджета исчерпан.",near_limit:"Использовано не менее 80% одного из лимитов резерва.",provider_config:"Поставщик не настроен.",uncertain:"Есть задачи, требующие сверки.",backlog:"Очередь близка к заполнению.",scheduler_error:"Цикл обработчика очереди завершился ошибкой.",backup_config:"Резервное копирование включено, но не настроено.",backup_error:"Не удалось создать или проверить резервную копию.",backup_stale:"Нет свежей проверенной резервной копии."};
   let delivered=false;
   try{
     const lines=["⚠️ AI Bratishka · уведомление владельцу",...a.codes.map(x=>labels[x]||"Требуется проверка."),"Задач в очереди и работе: "+a.pending,"Требуют сверки: "+a.uncertain];
