@@ -1,4 +1,4 @@
-import {starsPacks,invoicePayload,parseInvoice} from "./stars.js";
+import {starsPacks,starsRefundsEnabled,invoicePayload,parseInvoice} from "./stars.js";
 import {secureResponse,SecurityError,boundedJson,boundedForm,checkedImage,validConsent,secretMatches,CONSENT_VERSION} from "./security.js";
 import {archiveEnabled,archiveResult,deleteArchived,objectKey,mediaType,boundedBody} from "./media.js";
 import { GenerationLedger, BONUS_RULES, QUEUE_RULES } from "./ledger.js";
@@ -54,6 +54,7 @@ async function routeRequest(request, env, ctx) {
     if (request.method === "POST" && path === "/api/sendfile") return sendFileApi(request, env);
     if (request.method === "GET" && path === "/api/support") return supportThread(request, env);
     if (path === "/api/admin/support" || path === "/api/admin/jobs") return adminHelpApi(request, env, path);
+    if (path === "/api/admin/payments") return adminPaymentsApi(request,env);
     if (path === "/api/admin/status") return adminStatusApi(request, env);
     if (request.method === "GET" && path === "/api/me") return meApi(request, env);
     if (request.method === "POST" && path === "/api/consent") return consentApi(request, env);
@@ -70,7 +71,7 @@ async function routeRequest(request, env, ctx) {
       }
       const update = await boundedJson(request,256*1024);
       // Payment events are awaited so a transient ledger failure triggers Telegram retry.
-      if(update.pre_checkout_query||update.message?.successful_payment){await handleUpdate(update,env,url.origin);return new Response("OK");}
+      if(update.pre_checkout_query||update.message?.successful_payment||update.message?.refunded_payment){await handleUpdate(update,env,url.origin);return new Response("OK");}
       ctx.waitUntil(handleUpdate(update, env, url.origin).catch(() => console.error("webhook processing failed")));
       return new Response("OK");
     }
@@ -159,6 +160,7 @@ async function handleUpdate(update, env, origin) {
   if (update.callback_query) return handleCallback(update.callback_query, env);
   const m = update.message;
   if (!m || !m.chat) return;
+  if (m.refunded_payment) return handleStarRefundReceipt(m,env);
   if (m.successful_payment) return handlePayment(m, env, origin);
   const chatId = m.chat.id;
   const uid = m.from ? m.from.id : chatId;
@@ -720,15 +722,76 @@ async function handleCallback(cb, env) {
   if(m)return sendStarsInvoice(env,cb.from.id,Number(m[1]));
   if(/^buy:\d+$/.test(String(cb.data||"")))return sendPacks(env,cb.from.id);
 }
+async function recordStarReview(env,kind,details,reason){
+  await ledger(env,"stars:review",{...details,kind,reason});
+}
+async function handleStarRefundReceipt(m,env){
+  const sp=m.refunded_payment;
+  if(m.chat.type!=="private"||sp.currency!=="XTR")return;
+  const details={id:parseInvoice(sp.invoice_payload),uid:String(m.chat.id),currency:sp.currency,stars:sp.total_amount,charge:sp.telegram_payment_charge_id};
+  const r=details.id?await ledger(env,"stars:refunded",details):{ok:false,reason:"unknown_order"};
+  if(!r.ok)await recordStarReview(env,"refunded",details,r.reason);
+}
+async function adminPaymentsApi(request,env){
+  if(env.PREVIEW_MODE==="1"||!env.LEDGER)return supportResponse({error:"Preview / конфигурация"},503);
+  const admin=await verifyTelegram(request.headers.get("X-Telegram-Init-Data"),env.BOT_TOKEN);
+  if(!admin)return supportResponse({error:"auth"},401);
+  if(!isAdmin(env,admin))return supportResponse({error:"forbidden"},403);
+  if(request.method==="GET"){
+    const id=new URL(request.url).searchParams.get("id");
+    const result=await ledger(env,id?"stars:get":"stars:list",id?{id}:{});
+    return supportResponse({...result,refundsEnabled:starsRefundsEnabled(env)},result.ok?200:404);
+  }
+  if(request.method!=="POST")return supportResponse({error:"method"},405);
+  const b=await boundedJson(request,2048);
+  if(typeof b.id!=="string"||! /^[a-f0-9]{32}$/.test(b.id))return supportResponse({error:"Неверный ID счёта"},400);
+  if(b.action==="refund"){
+    if(!starsRefundsEnabled(env))return supportResponse({error:"Возвраты отключены"},503);
+    if(b.confirm!==b.id)return supportResponse({error:"Подтверди возврат"},400);
+    const attempt=crypto.randomUUID().replace(/-/g,"");
+    const r=await ledger(env,"stars:refund_reserve",{id:b.id,attempt});
+    if(!r.ok)return supportResponse({error:r.reason==="spent_balance"?"Недостаточно доступного баланса. Нужна ручная сверка.":"Возврат уже начат или недоступен."},409);
+    const o=r.order;
+    let sent;
+    try{sent=await tg(env,"refundStarPayment",{user_id:Number(o.uid),telegram_payment_charge_id:o.charge},AbortSignal.timeout(8000));}catch{}
+    if(sent?.ok===true&&sent.result===true){
+      const settled=await ledger(env,"stars:refunded",{id:o.id,uid:o.uid,currency:"XTR",stars:o.stars,charge:o.charge});
+      if(!settled.ok)throw Error("Refund reconciliation needed");
+      return supportResponse({ok:true,status:settled.status});
+    }
+    const result=await ledger(env,"stars:refund_uncertain",{id:o.id,attempt});
+    return supportResponse({ok:true,status:result.status||"refund_uncertain"});
+  }
+  if(b.action==="resolve_external"){
+    if(!starsRefundsEnabled(env))return supportResponse({error:"Сверка Stars отключена"},503);
+    if(b.confirm!==b.id)return supportResponse({error:"Подтверди корректировку баланса"},400);
+    const r=await ledger(env,"stars:resolve_external",{id:b.id});
+    return r.ok?supportResponse(r):supportResponse({error:"Пока нет доступного баланса для корректировки или операция уже закрыта."},409);
+  }
+  if(b.action==="recheck"){
+    if(!starsRefundsEnabled(env))return supportResponse({error:"Сверка Stars отключена"},503);
+    const r=await ledger(env,"stars:get",{id:b.id});
+    if(!r.ok||!["refund_pending","refund_uncertain"].includes(r.order.status))return supportResponse({error:"Нет возврата для сверки"},409);
+    const o=r.order;
+    // Read-only: lack of a match is NOT proof that the refund failed.
+    const response=await tg(env,"getStarTransactions",{limit:100},AbortSignal.timeout(8000));
+    if(!response?.ok||!Array.isArray(response.result?.transactions))return supportResponse({error:"История Telegram недоступна"},503);
+    const found=response.result.transactions.some(t=>t.id===o.charge&&Math.abs(t.amount)===o.stars&&(!t.nanostar_amount)&&!t.source&&t.receiver?.type==="user"&&String(t.receiver.user?.id)===o.uid);
+    if(!found)return supportResponse({ok:true,status:"refund_uncertain"});
+    const settled=await ledger(env,"stars:refunded",{id:o.id,uid:o.uid,currency:"XTR",stars:o.stars,charge:o.charge});
+    return supportResponse(settled,settled.ok?200:409);
+  }
+  return supportResponse({error:"Неизвестное действие"},400);
+}
 async function handlePayment(m,env,origin) {
   if(m.chat.type!=="private"||!m.from||m.from.is_bot||m.chat.id!==m.from.id)return;
   const sp=m.successful_payment,uid=String(m.from.id);
   if(sp.currency==="XTR"){
     const id=parseInvoice(sp.invoice_payload);
-    if(!id)return;
+    if(!id){await recordStarReview(env,"paid",{uid,stars:sp.total_amount,charge:sp.telegram_payment_charge_id},"unknown_order");return;}
     // Previously checked-out orders settle even if new purchases are now paused.
     const r=await ledger(env,"stars:paid",{id,uid,currency:sp.currency,stars:sp.total_amount,charge:sp.telegram_payment_charge_id,seed:await seed(env,uid)});
-    if(!r.ok){console.error("Stars receipt requires reconciliation",r.reason);return;}
+    if(!r.ok){await recordStarReview(env,"paid",{id,uid,stars:sp.total_amount,charge:sp.telegram_payment_charge_id},r.reason);return;}
     if(!r.duplicate)try{await say(env,m.chat.id,"Оплата зачислена. Баланс: "+r.balance+" ₽.",origin);}catch{console.error("Stars receipt notification failed");}
     return;
   }
