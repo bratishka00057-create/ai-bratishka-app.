@@ -1,3 +1,4 @@
+import {testBudget} from "./budget-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHmac} from "node:crypto";
@@ -25,7 +26,7 @@ class MockR2{
  async delete(k){this.objects.delete(k);}
 }
 function fixture(){
- const d=new GenerationLedger({storage:new MockStorage()},{}),waits=[];
+ const d=new GenerationLedger({storage:new MockStorage()},testBudget()),waits=[];
  const env={BOT_TOKEN:token,CYHUB_API_KEY:key,PREVIEW_MODE:"0",GENERATION_ENABLED:"1",MEDIA_STORAGE_ENABLED:"1",MEDIA_STORE:new MockR2(),LEDGER:{idFromName:()=>1,get:()=>({fetch:(url,opt)=>d.fetch(new Request(url,opt))})}};
  const call=(cmd,args={})=>d.run(cmd,args);
  const ctx={waitUntil:p=>waits.push(p)};

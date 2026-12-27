@@ -75,6 +75,7 @@ export default {
       if(env.PREVIEW_MODE!=="1"&&env.GENERATION_ENABLED==="1"&&env.LEDGER&&env.CYHUB_API_KEY){
         try{await ledger(env,"admin:heartbeat",{completed});}catch{console.error("scheduler heartbeat unavailable");}
       }
+      try{await notifyOwner(env,completed);}catch{console.error("owner notification unavailable");}
     })());
   },
 };
@@ -112,6 +113,8 @@ function requestId(request) {
   return /^[a-zA-Z0-9-]{16,80}$/.test(value) ? value : crypto.randomUUID();
 }
 function slotMessage(slot) {
+  if(slot.reason==="budget_config"||slot.reason==="budget_pause")return "Генерация временно приостановлена. Деньги и бесплатная попытка не списаны.";
+  if(slot.reason==="budget_cap")return "Достигнут лимит генераций студии. Деньги и бесплатная попытка не списаны.";
   if (slot.reason === "free_empty") return "Бесплатная попытка уже использована. Обнови баланс и выбери условия заново. Деньги не списаны.";
   if (slot.reason === "queue_full") return "Очередь заполнена. Попробуй позже. Деньги не списаны.";
   if (slot.reason === "rate") return "Лимит запросов достигнут. Попробуй позже.";
@@ -128,11 +131,12 @@ async function applyReferral(env, uid, text) {
 }
 
 /* ---------- Telegram bot ---------- */
-function tg(env, method, body) {
+function tg(env, method, body, signal) {
   return fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    ...(signal?{signal}:{}),
   }).then((r) => r.json());
 }
 
@@ -218,6 +222,25 @@ function cy(env, path, init) {
   return fetch(CYHUB + path, { ...o, headers: { Authorization: "Bearer " + env.CYHUB_API_KEY, ...(o.headers || {}) } });
 }
 
+const providerPause=e=>e?.status===401||e?.status===403?"provider_auth":e?.status===402||e?.code==="insufficient_funds"?"provider_funds":null;
+async function noteProviderPause(env,e){
+  const reason=providerPause(e);
+  if(reason)await ledger(env,"budget:pause",{reason});
+}
+async function notifyOwner(env,completed){
+  if(env.PREVIEW_MODE==="1"||env.GENERATION_ENABLED!=="1"||env.ADMIN_ALERTS_ENABLED!=="1"||!env.LEDGER||!env.BOT_TOKEN||!/^\d{1,20}$/.test(String(env.ADMIN_ID||"")))return;
+  const a=await ledger(env,"alert:claim",{completed});
+  if(!a)return;
+  const labels={config:"Бюджет не настроен: новые генерации заблокированы.",provider_funds:"Поставщик сообщил о нехватке средств: новые генерации остановлены.",provider_auth:"Ошибка авторизации поставщика: новые генерации остановлены.",submission_unknown:"Исход отправки задачи неизвестен: новые генерации остановлены.",paused:"Генерации приостановлены.",limit:"Лимит резерва бюджета исчерпан.",near_limit:"Использовано не менее 80% одного из лимитов резерва.",provider_config:"Поставщик не настроен.",uncertain:"Есть задачи, требующие сверки.",backlog:"Очередь близка к заполнению.",scheduler_error:"Цикл обработчика очереди завершился ошибкой."};
+  let delivered=false;
+  try{
+    const lines=["⚠️ AI Bratishka · уведомление владельцу",...a.codes.map(x=>labels[x]||"Требуется проверка."),"Задач в очереди и работе: "+a.pending,"Требуют сверки: "+a.uncertain];
+    if(a.budget.configured)lines.push("Резерв всего: "+(a.budget.totalAllocated/100).toFixed(2)+" / "+(a.budget.totalLimit/100).toFixed(2)+" ₽ (не фактические расходы).");
+    lines.push("Проверь панель управления. Не повторяй неизвестные платные задачи.");
+    const r=await tg(env,"sendMessage",{chat_id:env.ADMIN_ID,text:lines.join("\n")},AbortSignal.timeout(10_000));delivered=r?.ok===true;
+  }catch{console.error("owner notification delivery failed");}
+  await ledger(env,"alert:finish",{attempt:a.attempt,delivered});
+}
 async function cyFail(r) {
   let code = "http_" + r.status, message = "";
   try {
@@ -253,8 +276,8 @@ async function dispatchOne(env){
     if(e.status===429&&e.code==="too_many_active"&&j.attempt<QUEUE_RULES.maxAttempts){
       await ledger(env,"retry",fence);return;
     }
-    if((e.status===429&&e.code==="too_many_active")||e.code==="insufficient_funds"&&e.status>=400&&e.status<500||[400,401,403,422].includes(e.status)){
-      await ledger(env,"settle",{...fence,status:"failed",expectedStatus:"starting"});return;
+    if((e.status===429&&e.code==="too_many_active")||e.code==="insufficient_funds"&&e.status>=400&&e.status<500||[400,401,402,403,422].includes(e.status)){
+      await ledger(env,"settle",{...fence,status:"failed",expectedStatus:"starting",pauseReason:providerPause(e)});return;
     }
     await ledger(env,"uncertain",{...fence,expectedStatus:"starting"});
     console.error("provider submission requires reconciliation:",j.id);return;
@@ -310,7 +333,7 @@ async function generateApi(request, env, ctx) {
     slot = await takeSlot(env, uid, PHOTO_PRICES[quality], "photo", requestId(request), requireFree);
     if (!slot.ok) {
       if(slot.reason==="duplicate"&&slot.job)return Response.json({task:slot.job.id,status:slot.job.status});
-      return Response.json({ error: slotMessage(slot) }, { status: slot.reason === "config" ? 503 : 429 });
+      return Response.json({ error: slotMessage(slot) }, { status: ["config","budget_config","budget_pause"].includes(slot.reason) ? 503 : 429 });
     }
 
     const payload=await preparePhoto(env,prompt,files,ratio,quality);
@@ -320,6 +343,7 @@ async function generateApi(request, env, ctx) {
     return Response.json({task:slot.job.id,status:"queued",left:slot.left});
   } catch (e) {
     console.error("generate error:", e.message);
+    try{await noteProviderPause(env,e);}catch{console.error("budget pause unavailable");}
     const refunded=await refund(env,uid,slot);
     if(!slot||slot.ok&&!refunded)return Response.json({error:"Статус запроса уточняется. Проверь Историю, не запускай повторно."},{status:503});
     const c = e.code || "";
@@ -337,14 +361,14 @@ async function inspectJob(env,j) {
     return ledger(env,"uncertain",fence);
   }
   const r=await cy(env,"/tasks/"+encodeURIComponent(j.remote),{signal:AbortSignal.timeout(15_000)});
-  if(!r.ok)return j;
+  if(!r.ok){await noteProviderPause(env,await cyFail(r));return j;}
   const t=await r.json();
   if(["failed","cancelled"].includes(t.status))return ledger(env,"settle",{...fence,status:"failed"});
   if(t.status==="succeeded"){
     const art=t.result?.artifacts?.[0];
     if(!art)return j; // Provider may publish the artifact later.
     const f=await cy(env,"/tasks/"+encodeURIComponent(j.remote)+"/artifacts/"+encodeURIComponent(art.index),{signal:AbortSignal.timeout(15_000)});
-    if(!f.ok)return j;
+    if(!f.ok){await noteProviderPause(env,await cyFail(f));return j;}
     let archive="provider_only";
     if(archiveEnabled(env))archive=await archiveResult(env,(cmd,args)=>ledger(env,cmd,args),j,f);
     else{await f.body?.cancel();if(env.MEDIA_STORAGE_ENABLED==="1"&&env.PREVIEW_MODE!=="1")throw Error("archive misconfigured");}
@@ -437,7 +461,7 @@ async function adminStatusApi(request,env){
     const data=await ledger(env,"admin:status");
     const configured=Number(env.MAX_CONCURRENT_GENERATIONS);
     const concurrent=Number.isInteger(configured)&&configured>=1&&configured<=QUEUE_RULES.maxConcurrent?configured:QUEUE_RULES.defaultConcurrent;
-    return reply({...data,config:{generationEnabled:env.GENERATION_ENABLED==="1",providerConfigured:!!env.CYHUB_API_KEY,archiveEnabled:archiveEnabled(env),concurrent},providerExpensesRub:null,netProfitRub:null});
+    return reply({...data,config:{generationEnabled:env.GENERATION_ENABLED==="1",providerConfigured:!!env.CYHUB_API_KEY,archiveEnabled:archiveEnabled(env),alertsEnabled:env.ADMIN_ALERTS_ENABLED==="1",concurrent},providerExpensesRub:null,netProfitRub:null});
   }catch{return reply({error:"unavailable"},503);}
 }
 async function meApi(request, env) {
@@ -525,7 +549,7 @@ async function videoApi(request,env,ctx) {
     slot=await takeSlot(env,uid,PRICE_VIDEO,"video",requestId(request));
     if(!slot.ok){
       if(slot.reason==="duplicate"&&slot.job)return Response.json({ok:true,task:slot.job.id,status:slot.job.status});
-      return Response.json({error:slotMessage(slot)},{status:429});
+      return Response.json({error:slotMessage(slot)},{status:["budget_config","budget_pause","config"].includes(slot.reason)?503:429});
     }
     const url=await uploadFile(env,new Blob([await photo.arrayBuffer()],{type:photo.type}));
     const payload={model:"kling_pro",settings:{model_version:"v4.0-flash",prompt,start_frame:[url],length:5,quality:"720p"}};
@@ -535,6 +559,7 @@ async function videoApi(request,env,ctx) {
     return Response.json({ok:true,task:slot.job.id,status:"queued"});
   } catch(e) {
     console.error("video error:",e.message);
+    try{await noteProviderPause(env,e);}catch{console.error("budget pause unavailable");}
     const refunded=await refund(env,uid,slot);
     return Response.json({error:!slot||slot.ok&&!refunded?"Статус запроса уточняется. Проверь Историю, не запускай повторно.":"Не удалось подготовить видео. Проверь историю и баланс."},{status:503});
   }

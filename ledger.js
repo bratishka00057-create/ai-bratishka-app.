@@ -1,3 +1,4 @@
+import {budgetConfig,budgetStatus,budgetClosed,allocateBudget,latchBudget,claimAlert,finishAlert,alertStatus} from "./budget.js";
 import {mediaCommand} from "./media.js";
 // One globally coordinated Durable Object for monetary state. No KV read-modify-write.
 export const BONUS_RULES = Object.freeze({ start: 1, perFriend: 1, maxFriends: 10, dailyFree: 50 });
@@ -34,6 +35,14 @@ export class GenerationLedger {
     }
     return this.storage.transaction(async tx => {
       if(cmd.startsWith("media:"))return mediaCommand(tx,cmd,a,now);
+      if(cmd==="budget:pause")return latchBudget(tx,this.env,a.reason,now);
+      if(cmd==="alert:finish")return finishAlert(tx,a.attempt,a.delivered);
+      if(cmd==="alert:claim"){
+        const rows=await tx.list({prefix:"pending:",limit:QUEUE_RULES.maxPending});
+        const queue={preparing:0,queued:0,starting:0,running:0,uncertain:0};
+        for(const j of rows.values())if(Object.hasOwn(queue,j.status))queue[j.status]++;
+        return claimAlert(tx,this.env,day,now,queue,a.completed);
+      }
       if(cmd==="admin:heartbeat"){
         await tx.put("admin:scheduler:v1",{ts:now,completed:a.completed===true});return {ok:true};
       }
@@ -43,7 +52,7 @@ export class GenerationLedger {
         for(const j of rows.values())if(Object.hasOwn(queue,j.status))queue[j.status]++;
         const total=await tx.get(metricsKey);
         const daily=await tx.get(metricsKey+":"+day);
-        return {day,timezone:"UTC",asOf:now,since:total?.since??null,total:total||blankMetrics(),daily:daily||blankMetrics(),queue,acceptedToday:Number(await tx.get("daily:"+day)||0),freeUsedToday:Number(await tx.get("free:"+day)||0),dailyLimit:100,freeDailyLimit:BONUS_RULES.dailyFree,pendingLimit:QUEUE_RULES.maxPending,archiveBytes:Number(await tx.get("cloud-total")||0),scheduler:await tx.get("admin:scheduler:v1")||null};
+        return {day,timezone:"UTC",asOf:now,since:total?.since??null,total:total||blankMetrics(),daily:daily||blankMetrics(),queue,acceptedToday:Number(await tx.get("daily:"+day)||0),freeUsedToday:Number(await tx.get("free:"+day)||0),dailyLimit:100,freeDailyLimit:BONUS_RULES.dailyFree,pendingLimit:QUEUE_RULES.maxPending,archiveBytes:Number(await tx.get("cloud-total")||0),scheduler:await tx.get("admin:scheduler:v1")||null,budget:await budgetStatus(tx,this.env,day),alert:await alertStatus(tx)};
       }
       const userKey = uid => "user:" + uid;
       const defaults = () => ({ free: BONUS_RULES.start, bal: 0, refs: 0, pendingRefs: 0 });
@@ -65,11 +74,12 @@ export class GenerationLedger {
         else await tx.delete("pending:" + j.id);
       };
       if (cmd === "claim") {
+        const b=await budgetStatus(tx,this.env,day),cfg=budgetConfig(this.env);if(budgetClosed(b)||b.totalAllocated>b.totalLimit||b.dailyAllocated>b.dailyLimit)return null;
         const configured=Number(this.env?.MAX_CONCURRENT_GENERATIONS);
         const limit=Number.isInteger(configured)&&configured>=1&&configured<=QUEUE_RULES.maxConcurrent?configured:QUEUE_RULES.defaultConcurrent;
         const jobs=[...(await tx.list({prefix:"pending:",limit:QUEUE_RULES.maxPending})).values()];
         if(jobs.filter(inFlight).length>=limit)return null;
-        const j=jobs.filter(j=>j.status==="queued"&&(j.nextAttempt||0)<=now&&now-j.ts<QUEUE_RULES.queueMs).sort((a,b)=>a.ts-b.ts||a.id.localeCompare(b.id))[0];
+        const j=jobs.filter(j=>j.status==="queued"&&Number.isSafeInteger(j.budgetKopeks)&&j.budgetKopeks>0&&cfg.costs[j.budgetPrice]>0&&j.budgetKopeks>=cfg.costs[j.budgetPrice]&&(j.nextAttempt||0)<=now&&now-j.ts<QUEUE_RULES.queueMs).sort((a,b)=>a.ts-b.ts||a.id.localeCompare(b.id))[0];
         if(!j)return null;
         const payload=await tx.get("payload:"+j.id);
         if(!payload)throw Error("missing queue payload");
@@ -120,12 +130,15 @@ export class GenerationLedger {
         else if (a.media==="photo" && a.price===30 && user.free>0) {
           // A quoted free attempt must never silently become a paid one.
           if (used >= BONUS_RULES.dailyFree) return {ok:false,reason:"cap"};
-          kind="free";cost=0;user.free--;await tx.put(freeKey,used+1);
+          kind="free";cost=0;user.free--;
         } else if (a.requireFree) return {ok:false,reason:"free_empty"};
         else if (user.bal>=cost) user.bal-=cost;
         else return {ok:false,reason:"none"};
+        const allocation=await allocateBudget(tx,this.env,day,a.media,a.price);
+        if(!allocation.ok)return allocation;
+        if(kind==="free")await tx.put(freeKey,used+1);
         await save(a.uid,user);
-        const job={id:a.id,uid:a.uid,kind,cost,media:a.media,day,status:"preparing",ts:now};
+        const job={id:a.id,uid:a.uid,kind,cost,media:a.media,day,status:"preparing",ts:now,budgetKopeks:allocation.amount,budgetPrice:a.price,budgetDay:allocation.day};
         await putJob(job);
         await tx.put("active:"+a.uid,active+1); await tx.put("last:"+a.uid,now);
         await tx.put(dailyKey,daily+1);await tx.put(globalKey,global+1);
@@ -150,6 +163,7 @@ export class GenerationLedger {
       }
       if (cmd === "uncertain") {
         if(!["starting","running"].includes(j.status)||j.status!==a.expectedStatus||j.attempt!==a.attempt)return j;
+        if(j.status==="starting")await latchBudget(tx,this.env,"submission_unknown",now);
         j.status="uncertain";await tx.delete("payload:"+j.id);await putJob(j);return j;
       }
       if (cmd === "attach") {
@@ -164,6 +178,7 @@ export class GenerationLedger {
         if(a.attempt!=null&&j.attempt!==a.attempt)return j;
         if(j.status==="uncertain"&&!a.reconciled)return j;
         if(a.status==="succeeded"&&!["running","uncertain"].includes(j.status))return j;
+        if(a.status==="failed"&&a.pauseReason)await latchBudget(tx,this.env,a.pauseReason,now);
         const {user}=await readUser(j.uid);
         if (a.status==="failed") {
           if(j.kind==="paid") user.bal+=j.cost;

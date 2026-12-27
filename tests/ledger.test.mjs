@@ -1,3 +1,4 @@
+import {testBudget} from "./budget-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {GenerationLedger} from "../ledger.js";
@@ -10,7 +11,7 @@ class MockStorage {
   async list({prefix,limit=100,reverse=false}){let l=[...this.data.keys()].filter(k=>k.startsWith(prefix)).sort();if(reverse)l.reverse();return new Map(l.slice(0,limit).map(k=>[k,structuredClone(this.data.get(k))]));}
   transaction(fn){const run=this.chain.then(async()=>{let snapshot=structuredClone(this.data);try{return await fn(this);}catch(e){this.data=snapshot;throw e;}});this.chain=run.catch(()=>{});return run;}
 }
-const setup=()=>new GenerationLedger({storage:new MockStorage()},{});
+const setup=()=>new GenerationLedger({storage:new MockStorage()},testBudget());
 const now=Date.UTC(2026,11,26,10);
 const id=n=>"generation-test-"+String(n).padStart(4,"0");
 const reserve=(d,n,extra={})=>d.run("reserve",{uid:"1",price:30,media:"photo",id:id(n),now,...extra});

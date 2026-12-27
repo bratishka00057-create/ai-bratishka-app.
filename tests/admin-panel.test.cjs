@@ -24,10 +24,11 @@ test("public Preview dashboard does not fetch privileged metrics or fabricate am
  f.period[1].onclick();assert.equal(f.calls(),0);
 });
 test("admin dashboard uses actual aggregate data, period toggles, unavailable expenses and clears stale data on error",async()=>{
- const data={daily:{users:2,accepted:3,succeeded:1,paidUsedRub:30},total:{users:12,accepted:35,succeeded:26,paidUsedRub:300},queue:{preparing:1,queued:2,starting:1,running:1,uncertain:1},config:{concurrent:3,generationEnabled:true,providerConfigured:true,archiveEnabled:false},since:Date.UTC(2026,11,26),asOf:Date.UTC(2026,11,27),acceptedToday:3,dailyLimit:100,freeUsedToday:2,freeDailyLimit:50,pendingLimit:100,scheduler:null,providerExpensesRub:null,netProfitRub:null};
+ const data={daily:{users:2,accepted:3,succeeded:1,paidUsedRub:30},total:{users:12,accepted:35,succeeded:26,paidUsedRub:300},queue:{preparing:1,queued:2,starting:1,running:1,uncertain:1},config:{concurrent:3,generationEnabled:true,providerConfigured:true,archiveEnabled:false},since:Date.UTC(2026,11,26),asOf:Date.UTC(2026,11,27),acceptedToday:3,dailyLimit:100,freeUsedToday:2,freeDailyLimit:50,pendingLimit:100,scheduler:null,providerExpensesRub:null,netProfitRub:null,budget:{configured:true,canAdmit:false,paused:true,pauseReason:"provider_funds",dailyAllocated:2500,dailyLimit:3000,totalAllocated:5500,totalLimit:10000},alert:{attemptedAt:Date.UTC(2026,11,27),delivered:true}};
  const f=fixture({responses:[{ok:true,data},{ok:false,status:403}]});await f.flush();
  assert.equal(f.stats.find(x=>x.dataset.stat==="users").textContent,"2");
  assert.equal(f.stats.find(x=>x.dataset.stat==="providerExpensesRub").textContent,"—");
+ assert.equal(f.get("#budget-state").textContent,"Приостановлена");assert.equal(f.get("#budget-daily").textContent,"25 / 30 ₽");assert.match(f.get("#budget-alert-last").textContent,/доставлено/);
  assert.equal(f.get("#admin-active").textContent,"3 / 3");assert.equal(f.get("#admin-queue").textContent,"6 / 100");
  f.period[1].onclick();assert.equal(f.stats.find(x=>x.dataset.stat==="users").textContent,"12");
  await f.get("#admin-refresh").onclick();

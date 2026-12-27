@@ -1,3 +1,4 @@
+import {testBudget} from "./budget-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHmac} from "node:crypto";
@@ -17,7 +18,7 @@ function auth(uid){const p=new URLSearchParams({auth_date:String(Math.floor(Date
 
 const id=n=>"test-admin-request-"+String(n).padStart(6,"0");
 const ts=Date.UTC(2026,11,26,10);
-function setup(){return new GenerationLedger({storage:new MockStorage()},{});}
+function setup(){return new GenerationLedger({storage:new MockStorage()},testBudget());}
 test("metrics count unique touched users and exact credit/settlement events, even with duplicates",async()=>{
  const d=setup(),run=(cmd,args={})=>d.run(cmd,{now:ts,...args});
  await Promise.all(Array.from({length:15},()=>run("user",{uid:"1",seed:{free:0,bal:100}})));

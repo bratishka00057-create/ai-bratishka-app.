@@ -266,6 +266,7 @@
       '<div class="filter-strip" aria-label="Период">'+filters([["daily","Сегодня (UTC)"],["total","С начала учёта"]],period,"admin-period")+'</div>'+
       '<p class="pgd" id="admin-period-note">Статистика начнёт накапливаться после запуска учёта.</p><h2 class="section-title">Пользователи и генерации</h2>'+cards(metrics)+
       '<h2 class="section-title">Баланс и экономика</h2>'+cards(finance)+'<p class="pgd">Пополнения и списания внутреннего баланса не равны прибыли. Расходы поставщика и чистая прибыль пока не подключены.</p>'+
+      '<h2 class="section-title">Защита бюджета</h2><div class="card admin-health admin-budget"><div><span>Защита</span><strong id="budget-state">—</strong></div><div><span>Резерв сегодня / лимит</span><strong id="budget-daily">—</strong></div><progress id="budget-daily-bar" max="100" aria-label="Дневной резерв бюджета"></progress><div><span>Резерв всего / лимит</span><strong id="budget-total">—</strong></div><progress id="budget-total-bar" max="100" aria-label="Общий резерв бюджета"></progress><p class="pgd" id="budget-note">Резерв — верхняя оценка, а не реальные списания поставщика.</p><div><span>Telegram-уведомления</span><strong id="budget-alerts">—</strong></div><div><span>Последняя попытка доставки</span><strong id="budget-alert-last">—</strong></div></div>'+
       '<h2 class="section-title">Нагрузка сейчас</h2><div class="card admin-health"><div><span>Занято мест / лимит</span><strong id="admin-queue">—</strong></div><progress id="admin-queue-bar" max="100" aria-label="Занято мест очереди"></progress><div><span>Занято слотов генерации</span><strong id="admin-active">—</strong></div><div><span>Требуют проверки</span><strong id="admin-uncertain">—</strong></div><div><span>Запросы за сегодня</span><strong id="admin-today">—</strong></div><div><span>Бесплатные пробы за сегодня</span><strong id="admin-free">—</strong></div><div><span>Облачное хранилище</span><strong id="admin-archive">—</strong></div><div><span>Генерация</span><strong id="admin-gen">—</strong></div><div><span>Поставщик (настройка)</span><strong id="admin-provider">—</strong></div><div><span>Последний цикл очереди</span><strong id="admin-heartbeat">—</strong></div><p class="pgd">Последний цикл — не измерение доступности AI API или скорости генераций.</p></div>');
     var note=pg.querySelector("#admin-note"),refresh=pg.querySelector("#admin-refresh");pg.querySelector("#admin-back").onclick=profile;
     function set(id,value){var node=pg.querySelector(id);if(node)node.textContent=value;}
@@ -282,12 +283,24 @@
       set("#admin-archive",c.archiveEnabled?n(snapshot.archiveBytes/1e6)+" МБ":"Выключено");
       set("#admin-gen",c.generationEnabled?"Включена":"Выключена");set("#admin-provider",c.providerConfigured?"Настроен":"Не настроен");
       var h=snapshot.scheduler;set("#admin-heartbeat",h?new Date(h.ts).toLocaleString("ru-RU")+(h.completed?" · завершён":" · ошибка"):"Нет данных");
+      var b=snapshot.budget;
+      if(b){
+        var reasons={provider_funds:"Недостаточно средств у поставщика",provider_auth:"Ошибка авторизации поставщика",submission_unknown:"Нужно сверить неизвестную отправку"};
+        var status=!b.configured?"Не настроена":b.paused?"Приостановлена":b.totalLimit===0||b.dailyLimit===0?"Лимит нулевой":b.canAdmit===false?"Лимит достигнут":"Активна";
+        set("#budget-state",status);
+        set("#budget-daily",b.configured?n(b.dailyAllocated/100)+" / "+n(b.dailyLimit/100)+" ₽":"—");
+        set("#budget-total",b.configured?n(b.totalAllocated/100)+" / "+n(b.totalLimit/100)+" ₽":"—");
+        [["daily",b.dailyAllocated,b.dailyLimit],["total",b.totalAllocated,b.totalLimit]].forEach(function(x){var bar=pg.querySelector("#budget-"+x[0]+"-bar");if(b.configured){bar.max=Math.max(1,x[2]);bar.value=Math.min(x[1],x[2]);}else bar.removeAttribute("value");});
+        set("#budget-note",b.paused?(reasons[b.pauseReason]||"Нужна проверка владельцем")+". Автовозобновление отключено.":!b.configured?"Новые генерации заблокированы до настройки лимитов.":"Резерв — верхняя оценка, а не реальные списания поставщика. Возврат пользователю не освобождает резерв.");
+      }
+      set("#budget-alerts",c.alertsEnabled?"Включены":"Выключены");
+      var alert=snapshot.alert;set("#budget-alert-last",alert?new Date(alert.attemptedAt).toLocaleString("ru-RU")+(alert.delivered===true?" · доставлено":alert.delivered===false?" · не доставлено":" · статус неизвестен"):"Нет попыток");
       set("#admin-period-note",snapshot.since?"Учёт с "+new Date(snapshot.since).toLocaleString("ru-RU")+". Аккаунты — впервые учтённые, не все регистрации.":"Учёт ещё не начат.");
     }
     pg.querySelectorAll("[data-admin-period]").forEach(function(b){b.onclick=function(){period=b.dataset.adminPeriod;pg.querySelectorAll("[data-admin-period]").forEach(function(x){x.setAttribute("aria-pressed",String(x===b));});paint();};});
     async function load(){
       if(inFlight||preview||!note.isConnected)return;inFlight=true;refresh.disabled=true;note.textContent="Загружаем статистику…";
-      snapshot=null;pg.querySelectorAll("[data-stat],.admin-health strong").forEach(function(x){x.textContent="—";});pg.querySelector("#admin-queue-bar").removeAttribute("value");set("#admin-period-note","Статистика загружается…");
+      snapshot=null;pg.querySelectorAll("[data-stat],.admin-health strong").forEach(function(x){x.textContent="—";});["#admin-queue-bar","#budget-daily-bar","#budget-total-bar"].forEach(function(id){pg.querySelector(id).removeAttribute("value");});set("#budget-note","Резерв — верхняя оценка, а не реальные списания поставщика.");set("#admin-period-note","Статистика загружается…");
       try{
         var r=await fetch("/api/admin/status",{headers:H});
         if(!r.ok)throw Error(r.status===401?"Войди через Telegram.":r.status===403?"Доступ только владельцу.":"Статистика временно недоступна.");

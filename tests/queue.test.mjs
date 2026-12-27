@@ -1,3 +1,4 @@
+import {testBudget} from "./budget-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHmac} from "node:crypto";
@@ -14,7 +15,7 @@ class MockStorage {
 const id=n=>"test-queue-request-"+String(n).padStart(6,"0");
 const ts=Date.UTC(2026,11,26,10);
 const payload={model:"banana_pro",settings:{prompt:"Synthetic test"}};
-const setup=()=>new GenerationLedger({storage:new MockStorage()},{});
+const setup=()=>new GenerationLedger({storage:new MockStorage()},testBudget());
 const reserve=(d,n,extra={})=>d.run("reserve",{uid:String(n),price:30,media:"photo",id:id(n),now:ts,...extra});
 const enqueue=(d,n,now=ts)=>d.run("enqueue",{id:id(n),uid:String(n),payload,now});
 test("1000 simultaneous requests: free cap, 3 claims max, FIFO and no duplicates",async()=>{
@@ -55,6 +56,7 @@ test("retry has backoff and fencing; uncertain retains its slot and funds",async
  assert.equal((await d.run("settle",{id:second.id,status:"failed"})).status,"uncertain");
  assert.equal((await d.run("user",{uid:"1"})).user.bal,0);
  assert.equal(await d.run("claim",{now:ts+60_000}),null);
+ assert.equal((await reserve(d,2)).reason,"budget_pause");d.env.BUDGET_RESUME_TOKEN="test-operator-resolved";
  for(let n=2;n<=4;n++){await reserve(d,n);await enqueue(d,n);}
  assert.equal((await Promise.all([1,2,3].map(()=>d.run("claim",{now:ts+60_000})))).filter(Boolean).length,2);
 });
@@ -121,7 +123,8 @@ test("explicit provider overload requeues, unknown network outcome never resubmi
   assert.equal((await f.d.run("get",{id:id(2),uid:"2"})).status,"uncertain");
   assert.equal((await f.d.run("user",{uid:"2"})).user.bal,170);
   await f.tick();assert.equal(calls,2);
-  await reserve(f.d,3,{now:Date.now()-QUEUE_RULES.prepareMs-1});
+  assert.equal((await reserve(f.d,3,{now:Date.now()-QUEUE_RULES.prepareMs-1})).reason,"budget_pause");
+  f.d.env.BUDGET_RESUME_TOKEN="test-operator-resolved";await reserve(f.d,3,{now:Date.now()-QUEUE_RULES.prepareMs-1});
   await f.tick();assert.equal((await f.d.run("get",{id:id(3),uid:"3"})).status,"failed");
   assert.equal((await f.d.run("user",{uid:"3"})).user.free,1);
  }finally{globalThis.fetch=old;}
