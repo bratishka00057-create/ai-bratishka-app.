@@ -14,3 +14,6 @@ Base: preview/telegram-stars-refunds-20261227.
 - node --check public/ai-chat.js worker.js ledger.js chat.js (run separately). UI browser fixture chat-ui.test.mjs requires Playwright + Chromium; this environment has no executable Chromium, so UI visual test has not run. Verify in mobile Preview before release.
 - Official documentation: https://api.aihere.ru/about/chat/completions.
 - Before activation: select approved model and tariff, verify API/terms/privacy, model output shape and actual costs, test real transactional storage and mobile UI, owner approval of expenses, design public user billing and rate limits. No production changes.
+
+## Preview publication
+- 27 Dec 2026: trigger isolated Cloudflare Preview build after selecting this branch; no runtime configuration or application code changes in this commit.
