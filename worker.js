@@ -1,3 +1,4 @@
+import {chatConfig,normalizeChat,callChatProvider,CHAT_LIMITS} from "./chat.js";
 import {starsPacks,starsRefundsEnabled,invoicePayload,parseInvoice} from "./stars.js";
 import {secureResponse,SecurityError,boundedJson,boundedForm,checkedImage,validConsent,secretMatches,CONSENT_VERSION} from "./security.js";
 import {archiveEnabled,archiveResult,deleteArchived,objectKey,mediaType,boundedBody} from "./media.js";
@@ -45,6 +46,7 @@ async function routeRequest(request, env, ctx) {
     if (request.method === "GET" && path === "/") {
       return env.ASSETS.fetch(new Request(new URL("/index.html", request.url), request));
     }
+    if (path === "/api/chat") return chatApi(request,env);
     if (request.method === "POST" && path === "/api/generate") return generateApi(request, env, ctx);
     if (path === "/api/media" || path === "/api/media/favorite") return mediaApi(request, env);
     if (request.method === "GET" && path === "/api/task") return taskApi(request, env);
@@ -302,6 +304,28 @@ async function dispatchOne(env){
 }
 
 /* ---------- API для приложения ---------- */
+async function chatApi(request,env){
+  const cfg=chatConfig(env);
+  const respond=(body,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
+  if(request.method!=="GET"&&request.method!=="POST")return respond({error:"method"},405);
+  const uid=cfg?await verifyTelegram(request.headers.get("X-Telegram-Init-Data"),env.BOT_TOKEN):null;
+  const allowed=!!cfg&&!!uid&&isAdmin(env,uid);
+  if(request.method==="GET")return respond({enabled:allowed,preview:env.PREVIEW_MODE==="1",model:allowed?cfg.model:null});
+  if(!allowed)return respond({error:"AI-чат пока отключён."},503);
+  const input=normalizeChat(await boundedJson(request,CHAT_LIMITS.body));
+  if(!input)return respond({error:"Слишком длинный или неверный диалог."},400);
+  const reserved=await ledger(env,"chat:reserve",{uid,id:input.id});
+  if(!reserved.ok)return respond({error:"Лимит или проверка предыдущего запроса. Не отправляй повторно."},409);
+  let result;
+  try{result=await callChatProvider(env,cfg,input.messages);}
+  catch{
+    await ledger(env,"chat:finish",{uid,id:input.id,outcome:"uncertain"});
+    return respond({error:"Статус запроса неизвестен. Чат приостановлен для проверки."},503);
+  }
+  const done=await ledger(env,"chat:finish",{uid,id:input.id,outcome:"success",cost:result.cost});
+  if(!done.ok)return respond({error:"Нужна сверка запроса."},503);
+  return respond({text:result.text,model:cfg.model,paused:done.paused});
+}
 async function generateApi(request, env, ctx) {
   if (env.PREVIEW_MODE === "1" || env.GENERATION_ENABLED !== "1" || !env.LEDGER) return Response.json({error:"Генерация отключена в тестовой версии."},{status:503});
   if (!env.BOT_TOKEN) return Response.json({ error: "Не настроена проверка Telegram" }, { status: 503 });
