@@ -63,7 +63,7 @@
   });
   if (!sec) return;
   sec.className = "tsec";
-  sec.innerHTML = '<div class="sh"><h2>Шаблоны</h2><span class="cnt" id="tcnt"></span></div>' +
+  sec.innerHTML = '<div class="sh"><h2>Шаблоны фото</h2><span class="cnt" id="tcnt"></span></div>' +
     '<input class="tsearch" id="tq" type="search" placeholder="Найти шаблон" aria-label="Поиск шаблонов">' +
     '<div class="tchips" id="tch"></div><div class="tgrid" id="tg"></div><div id="tm"></div>';
 

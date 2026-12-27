@@ -8,7 +8,7 @@ test("video trends are the first home catalogue section and effects stay in Vide
   const html=read("index.html"),main=html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)[1];
   assert.match(main,/<header class="hero">/);
   assert.match(main.match(/<section\b[^>]*>/)[0],/id="video-trends"/);
-  assert.match(main,/<h2 id="video-trends-title">🔥 Трендовые видео<\/h2>/);
+  assert.match(main,/<h2 id="video-trends-title">Трендовые видео<\/h2>/);
   assert(!main.includes("Видеоэффекты"));
   assert(!main.includes("data-effect="));
   assert.match(main,/<h2>Шаблоны фото<\/h2>/);
