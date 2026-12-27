@@ -34,6 +34,7 @@ export default {
     if (request.method === "POST" && path === "/api/support") return supportApi(request, env);
     if (request.method === "POST" && path === "/api/sendfile") return sendFileApi(request, env);
     if (request.method === "GET" && path === "/api/support") return supportThread(request, env);
+    if (path === "/api/admin/status") return adminStatusApi(request, env);
     if (request.method === "GET" && path === "/api/me") return meApi(request, env);
     if (request.method === "POST" && path === "/api/consent") return consentApi(request, env);
 
@@ -68,7 +69,13 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(processJobs(env).catch((e) => console.error("jobs error:", e.message)));
+    ctx.waitUntil((async()=>{
+      let completed=false;
+      try{await processJobs(env);completed=true;}catch(e){console.error("jobs error:",e.message);}
+      if(env.PREVIEW_MODE!=="1"&&env.GENERATION_ENABLED==="1"&&env.LEDGER&&env.CYHUB_API_KEY){
+        try{await ledger(env,"admin:heartbeat",{completed});}catch{console.error("scheduler heartbeat unavailable");}
+      }
+    })());
   },
 };
 
@@ -418,6 +425,21 @@ async function historyApi(request,env) {
   return Response.json({jobs:jobs.map(({id,media,status,ts,cost,archive})=>({id,media,status,ts,cost,archive}))},{headers:{"Cache-Control":"no-store"}});
 }
 
+async function adminStatusApi(request,env){
+  const reply=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+  if(request.method!=="GET")return reply({error:"method"},405);
+  if(env.PREVIEW_MODE==="1")return reply({error:"preview disabled"},503);
+  const uid=await verifyTelegram(request.headers.get("X-Telegram-Init-Data"),env.BOT_TOKEN);
+  if(!uid)return reply({error:"auth"},401);
+  if(!isAdmin(env,uid))return reply({error:"forbidden"},403);
+  if(!env.LEDGER)return reply({error:"config"},503);
+  try{
+    const data=await ledger(env,"admin:status");
+    const configured=Number(env.MAX_CONCURRENT_GENERATIONS);
+    const concurrent=Number.isInteger(configured)&&configured>=1&&configured<=QUEUE_RULES.maxConcurrent?configured:QUEUE_RULES.defaultConcurrent;
+    return reply({...data,config:{generationEnabled:env.GENERATION_ENABLED==="1",providerConfigured:!!env.CYHUB_API_KEY,archiveEnabled:archiveEnabled(env),concurrent},providerExpensesRub:null,netProfitRub:null});
+  }catch{return reply({error:"unavailable"},503);}
+}
 async function meApi(request, env) {
   const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
   if (!uid) return Response.json({ error: "auth" }, { status: 401 });

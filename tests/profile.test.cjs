@@ -59,3 +59,10 @@ test("refresh clears stale account details and reports failure, without enabling
   assert.equal(f.get("#ref-copy").disabled,true);
   assert.equal(f.get("#buybtn").disabled,true);
 });
+test("owner entry is hidden for ordinary users and enabled by server-confirmed admin only",async()=>{
+ const user=fixture({signed:true,preview:false,responses:[{bal:10,free:1}]});
+ await user.flush();assert.equal(user.get("#admin-entry").hidden,true);
+ const owner=fixture({signed:true,preview:false,responses:[{admin:true,bal:0,free:0},{error:"auth"}]});
+ await owner.flush();assert.equal(owner.get("#admin-entry").hidden,false);
+ await owner.get("#wallet-refresh").onclick();assert.equal(owner.get("#admin-entry").hidden,true);
+});

@@ -4,6 +4,16 @@ export const BONUS_RULES = Object.freeze({ start: 1, perFriend: 1, maxFriends: 1
 export const QUEUE_RULES = Object.freeze({ maxPending:100, defaultConcurrent:3, maxConcurrent:5, maxAttempts:4, prepareMs:5*60_000, queueMs:30*60_000, startMs:2*60_000, runningMs:60*60_000 });
 const nonterminal = j => ["preparing","queued","starting","running","uncertain"].includes(j.status);
 const inFlight = j => ["starting","running","uncertain"].includes(j.status);
+export const ADMIN_METRICS=Object.freeze(["users","accepted","photo","video","succeeded","failed","freeSucceeded","paidSucceeded","adminSucceeded","paidUsedRub","refundRub","payments","topupsRub","grantsRub","referralBonuses"]);
+const blankMetrics=()=>Object.fromEntries(ADMIN_METRICS.map(k=>[k,0]));
+const metricsKey="admin:metrics:v1";
+async function bumpMetrics(tx,day,now,delta){
+  const total=await tx.get(metricsKey)||{since:now,...blankMetrics()};
+  const dailyKey=metricsKey+":"+day,daily=await tx.get(dailyKey)||blankMetrics();
+  for(const [k,v] of Object.entries(delta)){if(!ADMIN_METRICS.includes(k)||!Number.isSafeInteger(v)||v<0)throw Error("metrics");total[k]+=v;daily[k]+=v;}
+  await tx.put(metricsKey,total);await tx.put(dailyKey,daily);
+}
+
 export class GenerationLedger {
   constructor(state, env) { this.storage = state.storage; this.env = env; }
   async fetch(request) {
@@ -24,11 +34,24 @@ export class GenerationLedger {
     }
     return this.storage.transaction(async tx => {
       if(cmd.startsWith("media:"))return mediaCommand(tx,cmd,a,now);
+      if(cmd==="admin:heartbeat"){
+        await tx.put("admin:scheduler:v1",{ts:now,completed:a.completed===true});return {ok:true};
+      }
+      if(cmd==="admin:status"){
+        const rows=await tx.list({prefix:"pending:",limit:QUEUE_RULES.maxPending});
+        const queue={preparing:0,queued:0,starting:0,running:0,uncertain:0};
+        for(const j of rows.values())if(Object.hasOwn(queue,j.status))queue[j.status]++;
+        const total=await tx.get(metricsKey);
+        const daily=await tx.get(metricsKey+":"+day);
+        return {day,timezone:"UTC",asOf:now,since:total?.since??null,total:total||blankMetrics(),daily:daily||blankMetrics(),queue,acceptedToday:Number(await tx.get("daily:"+day)||0),freeUsedToday:Number(await tx.get("free:"+day)||0),dailyLimit:100,freeDailyLimit:BONUS_RULES.dailyFree,pendingLimit:QUEUE_RULES.maxPending,archiveBytes:Number(await tx.get("cloud-total")||0),scheduler:await tx.get("admin:scheduler:v1")||null};
+      }
       const userKey = uid => "user:" + uid;
       const defaults = () => ({ free: BONUS_RULES.start, bal: 0, refs: 0, pendingRefs: 0 });
       const readUser = async (uid, seed) => {
         if (!validUid(uid)) throw Error("uid");
         let u = await tx.get(userKey(uid));
+        // Count distinct accounts touched after metrics rollout, not historical registrations.
+        if(!await tx.get("admin:seen:v1:"+uid)){await tx.put("admin:seen:v1:"+uid,true);await bumpMetrics(tx,day,now,{users:1});}
         if (u) return { user: u, isNew: false };
         u = seed ? { free: Math.max(0, Number(seed.free) || 0), bal: Math.max(0, Number(seed.bal ?? (seed.paid || 0)*30) || 0), refs: Math.max(0, Number(seed.refs) || 0), pendingRefs: 0 } : defaults();
         await tx.put(userKey(uid), u);
@@ -61,6 +84,8 @@ export class GenerationLedger {
         if (await tx.get("credit:" + a.key)) return { user, duplicate: true };
         user.bal += a.amount;
         await save(a.uid, user); await tx.put("credit:" + a.key, true);
+        if(String(a.key).startsWith("pay:"))await bumpMetrics(tx,day,now,{payments:1,topupsRub:a.amount});
+        else if(String(a.key).startsWith("grant:"))await bumpMetrics(tx,day,now,{grantsRub:a.amount});
         return {user, duplicate:false};
       }
       if (cmd === "referral") {
@@ -104,6 +129,7 @@ export class GenerationLedger {
         await putJob(job);
         await tx.put("active:"+a.uid,active+1); await tx.put("last:"+a.uid,now);
         await tx.put(dailyKey,daily+1);await tx.put(globalKey,global+1);
+        await bumpMetrics(tx,day,now,{accepted:1,[a.media]:1});
         return {ok:true,job,left:a.admin?"безлимит (с лимитом запросов)":"баланс "+user.bal+" ₽"};
       }
       const j = await tx.get("job:" + a.id);
@@ -163,6 +189,10 @@ export class GenerationLedger {
         j.status=a.status;j.finished=now;if(a.status==="succeeded"&&typeof a.archive==="string")j.archive=a.archive;await tx.delete("payload:"+j.id);
         await tx.put("active:"+j.uid,Math.max(0,Number(await tx.get("active:"+j.uid)||0)-1));
         await putJob(j);
+        // Only a valid terminal transition increments metrics. Legacy unsettled jobs
+        // may finish after rollout, so accepted and settled are event counts.
+        const delta=a.status==="succeeded"?{succeeded:1,[j.kind+"Succeeded"]:1,...(j.kind==="paid"?{paidUsedRub:j.cost}:{}),...(awardedTo?{referralBonuses:1}:{})}:{failed:1,...(j.kind==="paid"?{refundRub:j.cost}:{})};
+        await bumpMetrics(tx,day,now,delta);
         // Delivery hint only for the transition, never replayed on duplicate settles.
         return awardedTo ? {...j,awardedTo} : j;
       }

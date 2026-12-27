@@ -256,6 +256,48 @@
   function video() {
     show("Видео", '<div class="empty">Раздел видео скоро появится: оживление фото и ролики по тексту.</div>');
   }
+  function adminPanel(){
+    clearURLs();
+    var preview=!!window.__previewSafe,period="daily",snapshot=null,inFlight=false;
+    var metrics=[["users","Учтённые аккаунты"],["accepted","Запросы приняты"],["succeeded","Готовые работы"],["failed","Не удалось"],["photo","Запросы фото"],["video","Запросы видео"],["freeSucceeded","Бесплатных работ"],["paidSucceeded","Платных работ"],["adminSucceeded","Работ владельца"],["referralBonuses","Бонусы за друзей"]];
+    var finance=[["topupsRub","Подтверждённые пополнения"],["paidUsedRub","Потрачено с баланса за готовые работы"],["refundRub","Возвращено на баланс"],["grantsRub","Ручные начисления"],["providerExpensesRub","Расходы на AI API"],["netProfitRub","Чистая прибыль"]];
+    function cards(items){return '<div class="admin-grid">'+items.map(function(x){return '<div class="admin-metric"><span>'+x[1]+'</span><strong data-stat="'+x[0]+'">—</strong></div>';}).join("")+'</div>';}
+    show("Управление",'<button class="back-link" id="admin-back">‹ Профиль</button><div class="admin-hero"><div><p class="pgd">AI Bratishka · владелец</p><h2>Панель управления</h2><p id="admin-note" role="status">'+(preview?"Preview: реальные данные закрыты.":"Загружаем статистику…")+'</p></div><button class="pb" id="admin-refresh" '+(preview?"disabled":"")+'>↻ Обновить</button></div>'+
+      '<div class="filter-strip" aria-label="Период">'+filters([["daily","Сегодня (UTC)"],["total","С начала учёта"]],period,"admin-period")+'</div>'+
+      '<p class="pgd" id="admin-period-note">Статистика начнёт накапливаться после запуска учёта.</p><h2 class="section-title">Пользователи и генерации</h2>'+cards(metrics)+
+      '<h2 class="section-title">Баланс и экономика</h2>'+cards(finance)+'<p class="pgd">Пополнения и списания внутреннего баланса не равны прибыли. Расходы поставщика и чистая прибыль пока не подключены.</p>'+
+      '<h2 class="section-title">Нагрузка сейчас</h2><div class="card admin-health"><div><span>Занято мест / лимит</span><strong id="admin-queue">—</strong></div><progress id="admin-queue-bar" max="100" aria-label="Занято мест очереди"></progress><div><span>Занято слотов генерации</span><strong id="admin-active">—</strong></div><div><span>Требуют проверки</span><strong id="admin-uncertain">—</strong></div><div><span>Запросы за сегодня</span><strong id="admin-today">—</strong></div><div><span>Бесплатные пробы за сегодня</span><strong id="admin-free">—</strong></div><div><span>Облачное хранилище</span><strong id="admin-archive">—</strong></div><div><span>Генерация</span><strong id="admin-gen">—</strong></div><div><span>Поставщик (настройка)</span><strong id="admin-provider">—</strong></div><div><span>Последний цикл очереди</span><strong id="admin-heartbeat">—</strong></div><p class="pgd">Последний цикл — не измерение доступности AI API или скорости генераций.</p></div>');
+    var note=pg.querySelector("#admin-note"),refresh=pg.querySelector("#admin-refresh");pg.querySelector("#admin-back").onclick=profile;
+    function set(id,value){var node=pg.querySelector(id);if(node)node.textContent=value;}
+    function n(v){return Number.isFinite(v)?new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2}).format(v):"—";}
+    function paint(){
+      if(!snapshot||!note.isConnected)return;
+      var d=snapshot[period];
+      pg.querySelectorAll("[data-stat]").forEach(function(el){var k=el.dataset.stat,v=d[k];el.textContent=Number.isFinite(v)?n(v)+(k.endsWith("Rub")?" ₽":""):"—";});
+      var q=snapshot.queue,c=snapshot.config;
+      var pending=q.preparing+q.queued+q.starting+q.running+q.uncertain;
+      set("#admin-queue",n(pending)+" / "+n(snapshot.pendingLimit));var bar=pg.querySelector("#admin-queue-bar");bar.max=snapshot.pendingLimit;bar.value=pending;
+      set("#admin-active",n(q.starting+q.running+q.uncertain)+" / "+n(c.concurrent));set("#admin-uncertain",n(q.uncertain));
+      set("#admin-today",n(snapshot.acceptedToday)+" / "+n(snapshot.dailyLimit));set("#admin-free",n(snapshot.freeUsedToday)+" / "+n(snapshot.freeDailyLimit));
+      set("#admin-archive",c.archiveEnabled?n(snapshot.archiveBytes/1e6)+" МБ":"Выключено");
+      set("#admin-gen",c.generationEnabled?"Включена":"Выключена");set("#admin-provider",c.providerConfigured?"Настроен":"Не настроен");
+      var h=snapshot.scheduler;set("#admin-heartbeat",h?new Date(h.ts).toLocaleString("ru-RU")+(h.completed?" · завершён":" · ошибка"):"Нет данных");
+      set("#admin-period-note",snapshot.since?"Учёт с "+new Date(snapshot.since).toLocaleString("ru-RU")+". Аккаунты — впервые учтённые, не все регистрации.":"Учёт ещё не начат.");
+    }
+    pg.querySelectorAll("[data-admin-period]").forEach(function(b){b.onclick=function(){period=b.dataset.adminPeriod;pg.querySelectorAll("[data-admin-period]").forEach(function(x){x.setAttribute("aria-pressed",String(x===b));});paint();};});
+    async function load(){
+      if(inFlight||preview||!note.isConnected)return;inFlight=true;refresh.disabled=true;note.textContent="Загружаем статистику…";
+      snapshot=null;pg.querySelectorAll("[data-stat],.admin-health strong").forEach(function(x){x.textContent="—";});pg.querySelector("#admin-queue-bar").removeAttribute("value");set("#admin-period-note","Статистика загружается…");
+      try{
+        var r=await fetch("/api/admin/status",{headers:H});
+        if(!r.ok)throw Error(r.status===401?"Войди через Telegram.":r.status===403?"Доступ только владельцу.":"Статистика временно недоступна.");
+        var data=await r.json();if(!note.isConnected)return;
+        if(!data.total||!data.daily||!data.queue||!data.config)throw Error("Некорректный ответ сервера.");
+        snapshot=data;paint();note.textContent="Обновлено: "+new Date(snapshot.asOf).toLocaleString("ru-RU");
+      }catch(e){if(note.isConnected){snapshot=null;note.textContent=e.message;set("#admin-period-note","Нет актуальных данных.");}}finally{inFlight=false;if(refresh.isConnected)refresh.disabled=false;}
+    }
+    refresh.onclick=load;if(!preview)load();
+  }
   function profile() {
     var signed=!!(tg&&tg.initData);
     var u=signed&&tg.initDataUnsafe&&tg.initDataUnsafe.user||{};
@@ -266,14 +308,17 @@
       '<div class="balance-card profile-wallet"><div class="wallet-top"><span>Доступный баланс</span><button class="wallet-refresh" id="wallet-refresh" aria-label="Обновить баланс" '+(signed?'':'disabled')+'>↻</button></div><strong id="bal" aria-live="polite">—</strong><p id="balance-note">'+(signed?"Загружаем баланс…":"Войди через Telegram, чтобы увидеть баланс.")+'</p><button class="pb main" id="buybtn" disabled>Пополнить баланс</button><p class="wallet-caption">'+(preview?"Оплата отключена в Preview.":signed?"":"Пополнение доступно в Telegram.")+'</p></div>'+
       '<div class="profile-benefits"><div class="benefit"><span>Бесплатные фото</span><strong id="free-count">—</strong><small>Доступно · 1K</small></div><div class="benefit"><span>Бонусы за друзей</span><strong id="ref-count">—</strong><small>Начислено</small></div></div>'+
       '<h2 class="section-title">Мои работы</h2><div class="profile-links"><button class="menu-row" data-profile-nav="1"><span class="menu-icon" aria-hidden="true">▧</span><span><b>Галерея</b><small>Сохранённые фото и видео</small></span><span class="chevron" aria-hidden="true">›</span></button><button class="menu-row" data-profile-nav="2"><span class="menu-icon" aria-hidden="true">◷</span><span><b>История генераций</b><small>Статус и результаты работ</small></span><span class="chevron" aria-hidden="true">›</span></button></div>'+
+       '<div id="admin-entry" '+(preview?'':'hidden')+' class="profile-links"><button class="menu-row" id="admin-open"><span class="menu-icon" aria-hidden="true">◈</span><span><b>Панель управления</b><small>'+(preview?"Макет Preview · без данных":"Статистика студии")+'</small></span><span class="chevron" aria-hidden="true">›</span></button></div>'+
       '<h2 class="section-title">Пригласить друга</h2><div class="card referral-card profile-invite"><div class="invite-top"><span class="invite-symbol" aria-hidden="true">✦</span><div><h3>+1 бесплатное фото</h3><p>За каждого нового друга</p></div></div><p class="pgd">Друг запускает бота по твоей ссылке и успешно создаёт первую работу. Ты получаешь фото 1K в подарок.</p><div class="invite-progress"><div><span>Бонусы начислены</span><strong id="invite-progress-label">— / 10</strong></div><progress id="invite-progress" max="10" aria-label="Начисленные бонусы"></progress></div><p class="pgd" id="ref-note">'+(signed?"Загружаем приглашения…":"Твоя ссылка доступна после входа через Telegram.")+'</p><div class="lnk" id="lk" hidden></div><div class="row2"><button class="pb main" id="ref-share" disabled>Пригласить</button><button class="pb" id="ref-copy" disabled>Копировать</button></div></div>');
     var target=pg.querySelector("#bal"), refresh=pg.querySelector("#wallet-refresh"), note=pg.querySelector("#ref-note");
     pg.querySelectorAll("[data-profile-nav]").forEach(function(b){b.onclick=function(){document.querySelectorAll("nav button")[Number(b.dataset.profileNav)].click();};});
+    pg.querySelector("#admin-open").onclick=function(){adminPanel();};
     if(!signed)return;
     var request=0;
     async function loadProfile(){
       var id=++request;
       refresh.disabled=true;
+      pg.querySelector("#admin-entry").hidden=!preview;
       pg.querySelector("#buybtn").disabled=true;
       pg.querySelector("#ref-copy").disabled=true;
       pg.querySelector("#ref-share").disabled=true;
@@ -293,6 +338,7 @@
         note.textContent="Приглашения пока недоступны.";
         return;
       }
+      pg.querySelector("#admin-entry").hidden=!(preview||d.admin===true);
       target.textContent=d.admin?"Безлимит":new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2}).format(d.bal)+" ₽";
       pg.querySelector("#balance-note").textContent=d.admin?"Режим администратора":"Доступно для генераций";
       if(Number.isFinite(d.free))pg.querySelector("#free-count").textContent=d.free;
