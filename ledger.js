@@ -1,3 +1,4 @@
+import {supportCommand} from "./support.js";
 import {budgetConfig,budgetStatus,budgetClosed,allocateBudget,latchBudget,claimAlert,finishAlert,alertStatus} from "./budget.js";
 import {mediaCommand} from "./media.js";
 // One globally coordinated Durable Object for monetary state. No KV read-modify-write.
@@ -34,6 +35,15 @@ export class GenerationLedger {
       return [...(await this.storage.list({ prefix: "hist:" + a.uid + ":", reverse: true, limit: 50 })).values()];
     }
     return this.storage.transaction(async tx => {
+      if(cmd.startsWith("support:"))return supportCommand(tx,cmd,a,now);
+      if(cmd==="admin:recheck"){
+        if(!/^[A-Za-z0-9-]{16,80}$/.test(a.id||""))return {error:"id"};
+        const j=await tx.get("job:"+a.id);
+        if(!j)return {error:"not_found"};
+        if(!["running","uncertain"].includes(j.status)||!j.remote)return {error:"ineligible"};
+        if(j.adminCheckedAt&&now-j.adminCheckedAt<60_000)return {error:"rate"};
+        j.adminCheckedAt=now;await tx.put("job:"+j.id,j);await tx.put("pending:"+j.id,j);return {ok:true,job:j};
+      }
       if(cmd.startsWith("media:"))return mediaCommand(tx,cmd,a,now);
       if(cmd==="budget:pause")return latchBudget(tx,this.env,a.reason,now);
       if(cmd==="alert:finish")return finishAlert(tx,a.attempt,a.delivered);

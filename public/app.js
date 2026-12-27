@@ -256,6 +256,65 @@
   function video() {
     show("Видео", '<div class="empty">Раздел видео скоро появится: оживление фото и ролики по тексту.</div>');
   }
+  function helpId(){return window.crypto&&crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random().toString(36).slice(2)+"-support";}
+  var helpStatus={open:"Ожидает ответа",answered:"Ответ отправлен",closed:"Закрыто"};
+  async function helpRequest(path,body){
+    var r=await fetch(path,{headers:Object.assign({},H,body?{"Content-Type":"application/json"}:{}),...(body?{method:"POST",body:JSON.stringify(body)}:{})});
+    var d=await r.json();if(!r.ok)throw Error(r.status===401?"Войди через Telegram.":r.status===403?"Доступ только владельцу.":d.error||"Сервис недоступен.");return d;
+  }
+  function adminSupport(status){
+    status=status||"open";var preview=!!window.__previewSafe;
+    show("Обращения",'<button class="back-link" id="help-back">‹ Управление</button><div class="filter-strip">'+filters([["open","Новые"],["answered","С ответом"],["closed","Закрытые"],["all","Все"]],status,"help-status")+'</div><div class="help-actions"><input id="help-uid" inputmode="numeric" maxlength="20" placeholder="Telegram ID" aria-label="Telegram ID пользователя"><button class="pb" id="help-find">Найти</button><button class="pb" id="help-refresh">↻</button></div><p class="pgd" id="help-note" role="status">'+(preview?"Preview: реальные обращения скрыты.":"Последние 50 обращений по статусу.")+'</p><div id="help-items"></div>');
+    var note=pg.querySelector("#help-note"),items=pg.querySelector("#help-items"),refresh=pg.querySelector("#help-refresh"),find=pg.querySelector("#help-find");
+    pg.querySelector("#help-back").onclick=adminPanel;
+    pg.querySelectorAll("[data-help-status]").forEach(function(b){b.onclick=function(){adminSupport(b.dataset.helpStatus);};});
+    find.disabled=refresh.disabled=preview;
+    find.onclick=function(){var uid=pg.querySelector("#help-uid").value.trim();if(!/^\d{1,20}$/.test(uid)){note.textContent="Введи Telegram ID.";return;}adminThread(uid,status);};
+    async function load(){
+      refresh.disabled=true;note.textContent="Загружаем…";items.textContent="";
+      try{var d=await helpRequest("/api/admin/support?status="+encodeURIComponent(status));if(!note.isConnected)return;
+        note.textContent="Последние 50 обращений по статусу.";
+        items.innerHTML=d.items.map(function(t){return '<button class="help-item" data-help-uid="'+esc(t.uid)+'"><span><strong>Пользователь '+esc(t.uid)+'</strong><small>'+esc(new Date(t.updated).toLocaleString("ru-RU"))+'</small></span><span class="help-state">'+esc(helpStatus[t.status]||t.status)+' ›</span></button>';}).join("")||'<div class="empty">Обращений нет</div>';
+        items.querySelectorAll("[data-help-uid]").forEach(function(b){b.onclick=function(){adminThread(b.dataset.helpUid,status);};});
+      }catch(e){if(note.isConnected)note.textContent=e.message;}finally{if(refresh.isConnected)refresh.disabled=false;}
+    }
+    refresh.onclick=load;if(!preview)load();else items.innerHTML='<div class="empty">Диалоги доступны владельцу в рабочем боте.</div>';
+  }
+  function adminThread(uid,filter){
+    show("Диалог",'<button class="back-link" id="thread-back">‹ Обращения</button><div class="card"><h2>Пользователь '+esc(uid)+'</h2><p class="pgd" id="thread-state"></p><div class="help-chat" id="thread-list"></div><textarea class="help-text" id="thread-text" maxlength="1000" placeholder="Ответ пользователю" aria-label="Ответ пользователю" disabled></textarea><p class="pgd" id="thread-note" role="status">Загружаем…</p><div class="row2"><button class="pb main" id="thread-send" disabled>Отправить</button><button class="pb" id="thread-toggle" disabled>Закрыть обращение</button><button class="pb" id="thread-refresh">↻</button></div></div>');
+    var note=pg.querySelector("#thread-note"),list=pg.querySelector("#thread-list"),state=pg.querySelector("#thread-state"),send=pg.querySelector("#thread-send"),toggle=pg.querySelector("#thread-toggle"),input=pg.querySelector("#thread-text"),refresh=pg.querySelector("#thread-refresh"),current=null,attempt=null,busy=false;
+    pg.querySelector("#thread-back").onclick=function(){adminSupport(filter);};
+    function controls(){send.disabled=input.disabled=busy||!current||current==="closed";toggle.disabled=busy||!current;refresh.disabled=busy;toggle.textContent=current==="closed"?"Открыть обращение":"Закрыть обращение";}
+    async function load(message){
+      busy=true;controls();try{
+        var d=await helpRequest("/api/admin/support?uid="+encodeURIComponent(uid));if(!note.isConnected)return;
+        current=d.status;state.textContent=helpStatus[current]||"Обращение не найдено";
+        list.innerHTML=d.list.map(function(m){return '<div class="help-msg '+(m.f==="admin"?"owner":"")+'">'+esc(m.t)+'<small>'+esc((m.f==="admin"?"Поддержка":"Пользователь")+" · "+new Date(m.ts).toLocaleString("ru-RU")+(m.delivery?" · "+({sent:"Telegram принял",failed:"Telegram не подтвердил",pending:"Доставка не подтверждена"}[m.delivery]||""):""))+'</small></div>';}).join("");list.scrollTop=list.scrollHeight;note.textContent=message||"";
+      }catch(e){if(note.isConnected){current=null;note.textContent=e.message;}}finally{busy=false;if(note.isConnected)controls();}
+    }
+    refresh.onclick=function(){load();};
+    send.onclick=async function(){var t=input.value.trim();if(!t||busy)return;if(!attempt||attempt.text!==t)attempt={text:t,id:helpId()};busy=true;controls();note.textContent="Отправляем…";
+      try{var d=await helpRequest("/api/admin/support",{action:"reply",uid:uid,text:t,id:attempt.id});if(!note.isConnected)return;attempt=null;input.value="";await load(d.delivery==="sent"?"Ответ сохранён, Telegram принял сообщение.":"Ответ сохранён. Доставка в Telegram не подтверждена.");}
+      catch(e){if(note.isConnected)note.textContent=e.message;}finally{busy=false;if(note.isConnected)controls();}
+    };
+    toggle.onclick=async function(){if(busy)return;busy=true;controls();try{await helpRequest("/api/admin/support",{action:current==="closed"?"reopen":"close",uid:uid});if(note.isConnected)await load();}catch(e){if(note.isConnected)note.textContent=e.message;}finally{busy=false;if(note.isConnected)controls();}};
+    load();
+  }
+  function adminJobs(){
+    var preview=!!window.__previewSafe,labels={preparing:"Подготовка",queued:"В очереди",starting:"Запуск",running:"В работе",uncertain:"Нужна сверка",failed:"Не удалось",succeeded:"Готово"};
+    show("Генерации",'<button class="back-link" id="jobs-back">‹ Управление</button><div class="help-actions"><button class="pb" id="jobs-refresh" '+(preview?"disabled":"")+'>↻ Обновить</button></div><p class="pgd" id="jobs-note" role="status">'+(preview?"Preview: реальные задачи скрыты.":"Сверка не запускает новую генерацию.")+'</p><div id="jobs-list"></div>');
+    var note=pg.querySelector("#jobs-note"),list=pg.querySelector("#jobs-list"),refresh=pg.querySelector("#jobs-refresh"),busy=false;
+    pg.querySelector("#jobs-back").onclick=adminPanel;
+    async function load(message){
+      busy=true;refresh.disabled=true;list.textContent="";try{var d=await helpRequest("/api/admin/jobs");if(!note.isConnected)return;
+        note.textContent=message||"Активных задач: "+d.jobs.length+". Сверка не запускает новую генерацию.";
+        list.innerHTML=d.jobs.map(function(j){var check=j.hasRemote&&["running","uncertain"].includes(j.status);return '<div class="card help-job"><div class="help-actions"><strong>'+esc(j.media==="video"?"Видео":"Фото")+'</strong><span class="help-state">'+esc(labels[j.status]||j.status)+'</span></div><p>Пользователь '+esc(j.uid)+'</p><small>'+esc(j.id)+'</small><small>'+esc(new Date(j.ts).toLocaleString("ru-RU"))+' · '+esc(j.cost||0)+' ₽ зарезервировано</small>'+(check?'<button class="pb" data-job-check="'+esc(j.id)+'">Сверить статус</button>':j.status==="uncertain"?'<p class="pgd">Нет ID поставщика. Нужна ручная сверка, не запускай повторно.</p>':"")+'<button class="back-link" data-job-user="'+esc(j.uid)+'">Открыть диалог пользователя ›</button></div>';}).join("")||'<div class="empty">Активных задач нет</div>';
+        list.querySelectorAll("[data-job-user]").forEach(function(b){b.onclick=function(){adminThread(b.dataset.jobUser,"open");};});
+        list.querySelectorAll("[data-job-check]").forEach(function(b){b.onclick=async function(){if(busy)return;busy=true;b.disabled=refresh.disabled=true;note.textContent="Сверяем статус…";try{var r=await helpRequest("/api/admin/jobs",{action:"recheck",id:b.dataset.jobCheck});if(note.isConnected)await load("После сверки: "+(labels[r.job.status]||r.job.status));}catch(e){if(note.isConnected)note.textContent=e.message;}finally{busy=false;if(note.isConnected){b.disabled=refresh.disabled=false;}}};});
+      }catch(e){if(note.isConnected)note.textContent=e.message;}finally{busy=false;if(note.isConnected)refresh.disabled=false;}
+    }
+    refresh.onclick=function(){load();};if(!preview)load();else list.innerHTML='<div class="empty">Сверка доступна только в рабочей версии.</div>';
+  }
   function adminPanel(){
     clearURLs();
     var preview=!!window.__previewSafe,period="daily",snapshot=null,inFlight=false;
@@ -263,12 +322,12 @@
     var finance=[["topupsRub","Подтверждённые пополнения"],["paidUsedRub","Потрачено с баланса за готовые работы"],["refundRub","Возвращено на баланс"],["grantsRub","Ручные начисления"],["providerExpensesRub","Расходы на AI API"],["netProfitRub","Чистая прибыль"]];
     function cards(items){return '<div class="admin-grid">'+items.map(function(x){return '<div class="admin-metric"><span>'+x[1]+'</span><strong data-stat="'+x[0]+'">—</strong></div>';}).join("")+'</div>';}
     show("Управление",'<button class="back-link" id="admin-back">‹ Профиль</button><div class="admin-hero"><div><p class="pgd">AI Bratishka · владелец</p><h2>Панель управления</h2><p id="admin-note" role="status">'+(preview?"Preview: реальные данные закрыты.":"Загружаем статистику…")+'</p></div><button class="pb" id="admin-refresh" '+(preview?"disabled":"")+'>↻ Обновить</button></div>'+
-      '<div class="filter-strip" aria-label="Период">'+filters([["daily","Сегодня (UTC)"],["total","С начала учёта"]],period,"admin-period")+'</div>'+
+      '<div class="help-actions admin-links"><button class="pb main" id="admin-support">Обращения</button><button class="pb" id="admin-jobs">Генерации</button></div><div class="filter-strip" aria-label="Период">'+filters([["daily","Сегодня (UTC)"],["total","С начала учёта"]],period,"admin-period")+'</div>'+
       '<p class="pgd" id="admin-period-note">Статистика начнёт накапливаться после запуска учёта.</p><h2 class="section-title">Пользователи и генерации</h2>'+cards(metrics)+
       '<h2 class="section-title">Баланс и экономика</h2>'+cards(finance)+'<p class="pgd">Пополнения и списания внутреннего баланса не равны прибыли. Расходы поставщика и чистая прибыль пока не подключены.</p>'+
       '<h2 class="section-title">Защита бюджета</h2><div class="card admin-health admin-budget"><div><span>Защита</span><strong id="budget-state">—</strong></div><div><span>Резерв сегодня / лимит</span><strong id="budget-daily">—</strong></div><progress id="budget-daily-bar" max="100" aria-label="Дневной резерв бюджета"></progress><div><span>Резерв всего / лимит</span><strong id="budget-total">—</strong></div><progress id="budget-total-bar" max="100" aria-label="Общий резерв бюджета"></progress><p class="pgd" id="budget-note">Резерв — верхняя оценка, а не реальные списания поставщика.</p><div><span>Telegram-уведомления</span><strong id="budget-alerts">—</strong></div><div><span>Последняя попытка доставки</span><strong id="budget-alert-last">—</strong></div></div>'+
       '<h2 class="section-title">Нагрузка сейчас</h2><div class="card admin-health"><div><span>Занято мест / лимит</span><strong id="admin-queue">—</strong></div><progress id="admin-queue-bar" max="100" aria-label="Занято мест очереди"></progress><div><span>Занято слотов генерации</span><strong id="admin-active">—</strong></div><div><span>Требуют проверки</span><strong id="admin-uncertain">—</strong></div><div><span>Запросы за сегодня</span><strong id="admin-today">—</strong></div><div><span>Бесплатные пробы за сегодня</span><strong id="admin-free">—</strong></div><div><span>Облачное хранилище</span><strong id="admin-archive">—</strong></div><div><span>Генерация</span><strong id="admin-gen">—</strong></div><div><span>Поставщик (настройка)</span><strong id="admin-provider">—</strong></div><div><span>Последний цикл очереди</span><strong id="admin-heartbeat">—</strong></div><p class="pgd">Последний цикл — не измерение доступности AI API или скорости генераций.</p></div>');
-    var note=pg.querySelector("#admin-note"),refresh=pg.querySelector("#admin-refresh");pg.querySelector("#admin-back").onclick=profile;
+    var note=pg.querySelector("#admin-note"),refresh=pg.querySelector("#admin-refresh");pg.querySelector("#admin-back").onclick=profile;pg.querySelector("#admin-support").onclick=function(){adminSupport();};pg.querySelector("#admin-jobs").onclick=function(){adminJobs();};
     function set(id,value){var node=pg.querySelector(id);if(node)node.textContent=value;}
     function n(v){return Number.isFinite(v)?new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2}).format(v):"—";}
     function paint(){

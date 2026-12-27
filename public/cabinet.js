@@ -24,17 +24,18 @@
     '<p style="margin-top:6px;font-size:12px;text-align:center">Почта: <a href="mailto:jonni00057@yandex.ru" style="color:#f0bd4a">jonni00057@yandex.ru</a></p></div>';
   document.body.appendChild(m);
 
-  var timer = null, last = "";
+  var timer = null, last = "", attempt = null;
   function draw(list) {
     var box = $("#sct"), h = list.map(function (x) {
       var d = new Date(x.ts).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
       return '<div class="sb ' + (x.f === "admin" ? "a" : "u") + '">' + esc(x.t) + "<small>" + (x.f === "admin" ? "Поддержка · " : "") + d + "</small></div>";
-    }).join("") || '<p style="color:#9d9584;font-size:13px">Сообщений пока нет. Напиши нам, ответим здесь и в чате с ботом.</p>';
+    }).join("") || '<p style="color:#9d9584;font-size:13px">Сообщений пока нет. Напиши нам, ответ появится здесь.</p>';
     if (h === last) return;
     last = h; box.innerHTML = h; box.scrollTop = box.scrollHeight;
   }
   function load() {
-    fetch("/api/support", { headers: H() }).then(function (r) { return r.json(); }).then(function (a) { draw(a.list || []); }).catch(function () {});
+    if(m.hidden||document.hidden)return;
+    fetch("/api/support", { headers: H() }).then(function (r) { if(!r.ok)throw Error("Не удалось обновить диалог.");return r.json(); }).then(function (a) { if(!m.hidden)draw(a.list || []); }).catch(function () { if(!m.hidden&&!$("#sus").textContent)$("#sus").textContent="Не удалось обновить диалог. Попробуй позже."; });
   }
   function open() { close(); m.hidden = false; $("#sut").disabled=false;$("#suo").disabled=false; last = ""; $("#sus").textContent = ""; load(); timer = setInterval(load, 8000); }
   function close() { m.hidden = true; if (timer) { clearInterval(timer); timer = null; } }
@@ -45,13 +46,14 @@
   $("#suo").onclick = async function () {
     var t = $("#sut").value.trim(), s = $("#sus"), b = this;
     if (t.length < 5) { s.textContent = "Напиши чуть подробнее."; return; }
+    if(!attempt||attempt.text!==t)attempt={text:t,id:window.crypto&&crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random().toString(36).slice(2)+"-support"};
     b.disabled = true; s.textContent = "Отправляю…";
     try {
       var h = H(); h["Content-Type"] = "application/json";
-      var r = await fetch("/api/support", { method: "POST", headers: h, body: JSON.stringify({ text: t }) });
+      var r = await fetch("/api/support", { method: "POST", headers: h, body: JSON.stringify({ text: t,id:attempt.id }) });
       var a = await r.json().catch(function () { return {}; });
       if (!r.ok) throw new Error(a.error || "Ошибка");
-      s.textContent = "Отправлено. Ответ появится здесь и в чате с ботом.";
+      s.textContent = "Отправлено. Ответ появится здесь.";attempt=null;
       $("#sut").value = ""; load();
     } catch (e) { s.textContent = "Не получилось: " + e.message; }
     b.disabled = false;

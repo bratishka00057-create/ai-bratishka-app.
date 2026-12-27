@@ -21,6 +21,7 @@ test("public Preview dashboard does not fetch privileged metrics or fabricate am
  const f=fixture({preview:true});assert.equal(f.calls(),0);
  assert.match(f.markup(),/реальные данные закрыты/);assert.match(f.markup(),/id="admin-refresh" disabled/);
  assert.match(f.markup(),/data-stat="netProfitRub">—/);
+ assert.match(f.markup(),/id="admin-support"/);assert.match(f.markup(),/id="admin-jobs"/);
  f.period[1].onclick();assert.equal(f.calls(),0);
 });
 test("admin dashboard uses actual aggregate data, period toggles, unavailable expenses and clears stale data on error",async()=>{

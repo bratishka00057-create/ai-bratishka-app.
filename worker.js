@@ -34,6 +34,7 @@ export default {
     if (request.method === "POST" && path === "/api/support") return supportApi(request, env);
     if (request.method === "POST" && path === "/api/sendfile") return sendFileApi(request, env);
     if (request.method === "GET" && path === "/api/support") return supportThread(request, env);
+    if (path === "/api/admin/support" || path === "/api/admin/jobs") return adminHelpApi(request, env, path);
     if (path === "/api/admin/status") return adminStatusApi(request, env);
     if (request.method === "GET" && path === "/api/me") return meApi(request, env);
     if (request.method === "POST" && path === "/api/consent") return consentApi(request, env);
@@ -158,12 +159,12 @@ async function handleUpdate(update, env, origin) {
   const uid = m.from ? m.from.id : chatId;
   const text = (m.text || m.caption || "").trim();
 
-  if (isAdmin(env, uid) && m.reply_to_message && m.reply_to_message.text && text) {
-    const mm = m.reply_to_message.text.match(/\[id:(\d+)\]/);
-    if (mm) {
-      await addMsg(env, mm[1], "admin", text);
-      await tg(env, "sendMessage", { chat_id: Number(mm[1]), text: "Поддержка AI Bratishka:\n" + text });
-      return tg(env, "sendMessage", { chat_id: chatId, text: "Отправлено ✅" });
+  const original=m.reply_to_message;
+  if(isAdmin(env,uid)&&m.chat.type==="private"&&m.from&&String(chatId)===String(uid)&&original?.from?.is_bot&&String(original.from.id)===String(env.BOT_TOKEN).split(":")[0]&&text){
+    const match=String(original.text||"").match(/^🆘 Поддержка \[id:(\d{1,20})\](?:\n|$)/);
+    if(match){
+      const r=await deliverSupportReply(env,match[1],text,"tg-support-"+String(update.update_id).padStart(12,"0"));
+      return tg(env,"sendMessage",{chat_id:chatId,text:r.ok?(r.delivery==="sent"?"Ответ сохранён и принят Telegram.":"Ответ сохранён в приложении. Доставка в Telegram не подтверждена."):"Ответ не отправлен: "+supportError(r.error)});
     }
   }
 
@@ -591,32 +592,85 @@ async function processJobs(env) {
   for(let n=0;n<(archive?2:3);n++)await dispatchOne(env);
 }
 
-async function supportApi(request, env) {
-  const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
-  if (!uid) return Response.json({ error: "Открой приложение заново через Telegram." }, { status: 401 });
-  if (!env.ADMIN_ID || !env.LIMITS) return Response.json({ error: "Поддержка ещё не настроена. Напиши на jonni00057@yandex.ru" }, { status: 503 });
-  let text = "";
-  try { text = String((await request.json()).text || "").trim().slice(0, 1000); } catch (e) {}
-  if (text.length < 5) return Response.json({ error: "Напиши чуть подробнее" }, { status: 400 });
-  if (await env.LIMITS.get("sup:" + uid)) return Response.json({ error: "Подожди минуту перед следующим сообщением" }, { status: 429 });
-  await env.LIMITS.put("sup:" + uid, "1", { expirationTtl: 60 });
-  await addMsg(env, uid, "user", text);
-  await tg(env, "sendMessage", { chat_id: Number(env.ADMIN_ID), text: "🆘 Поддержка [id:" + uid + "]\n\n" + text + "\n\nОтветь на это сообщение (reply), и ответ уйдёт пользователю." });
-  return Response.json({ ok: true });
+const supportResponse=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+const supportError=e=>({rate:"Подожди минуту перед следующим запросом.",message:"Проверь длину сообщения.",not_found:"Обращение не найдено.",closed:"Сначала открой обращение.",ineligible:"Для этой задачи автоматическая сверка недоступна.",status:"Неверный статус.",id:"Неверный ID.",uid:"Неверный ID пользователя."}[e]||"Запрос не выполнен.");
+const supportResult=r=>r.error?supportResponse({error:supportError(r.error)},r.error==="rate"?429:r.error==="not_found"?404:["closed","ineligible"].includes(r.error)?409:400):supportResponse(r);
+async function supportBody(request){
+  if(Number(request.headers.get("Content-Length"))>8192)throw Error("body");
+  const reader=request.body?.getReader();if(!reader)throw Error("body");
+  const decoder=new TextDecoder();let raw="",size=0;
+  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>8192){await reader.cancel();throw Error("body");}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}
+  finally{reader.releaseLock();}
+  const b=JSON.parse(raw);if(!b||typeof b!=="object"||Array.isArray(b))throw Error("body");return b;
 }
-
-async function addMsg(env, uid, from, text) {
-  const key = "th:" + uid;
-  const list = JSON.parse((await env.LIMITS.get(key)) || "[]");
-  list.push({ f: from, t: text, ts: Date.now() });
-  await env.LIMITS.put(key, JSON.stringify(list.slice(-40)));
+async function legacyThread(env,uid){
+  if(!env.LIMITS)return [];
+  const raw=await env.LIMITS.get("th:"+uid);
+  if(!raw)return [];
+  try{return JSON.parse(raw);}catch{return [];}
 }
-
-async function supportThread(request, env) {
-  const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
-  if (!uid) return Response.json({ error: "auth" }, { status: 401 });
-  if (!env.LIMITS) return Response.json({ list: [] });
-  return Response.json({ list: JSON.parse((await env.LIMITS.get("th:" + uid)) || "[]") });
+async function supportRead(env,uid){
+  const r=await ledger(env,"support:thread",{uid});
+  return r.status===null?ledger(env,"support:thread",{uid,legacy:await legacyThread(env,uid)}):r;
+}
+async function telegramSupport(env,chat_id,text){
+  if(!env.BOT_TOKEN)return false;
+  try{return (await tg(env,"sendMessage",{chat_id,text},AbortSignal.timeout(8000))).ok===true;}catch{return false;}
+}
+async function deliverSupportReply(env,uid,text,id){
+  await supportRead(env,uid);
+  const r=await ledger(env,"support:reply",{uid,text,id});
+  if(!r.ok||r.duplicate)return r;
+  const delivered=await telegramSupport(env,uid,"Поддержка AI Bratishka:\n"+text);
+  const result=await ledger(env,"support:delivery",{uid,id,delivered});
+  return {...r,delivery:result.delivery};
+}
+async function supportApi(request,env){
+  if(env.PREVIEW_MODE==="1"||!env.LEDGER||!env.ADMIN_ID)return supportResponse({error:"Поддержка недоступна. Напиши на jonni00057@yandex.ru"},503);
+  const uid=await verifyTelegram(request.headers.get("X-Telegram-Init-Data"),env.BOT_TOKEN);
+  if(!uid)return supportResponse({error:"Открой приложение заново через Telegram."},401);
+  let b;try{b=await supportBody(request);}catch{return supportResponse({error:"Неверное сообщение."},400);}
+  try{
+    await supportRead(env,uid);
+    const r=await ledger(env,"support:user",{uid,text:typeof b.text==="string"?b.text.trim():"",id:b.id??crypto.randomUUID()});
+    if(r.ok&&!r.duplicate&&r.notify)await telegramSupport(env,String(env.ADMIN_ID),"🆘 Поддержка [id:"+uid+"]\nОткрой панель управления или ответь на это сообщение.");
+    if(r.error)return supportResult(r);
+    return supportResponse({ok:true,status:r.status});
+  }catch{return supportResponse({error:"Поддержка временно недоступна."},503);}
+}
+async function supportThread(request,env){
+  if(env.PREVIEW_MODE==="1"||!env.LEDGER)return supportResponse({error:"Поддержка недоступна."},503);
+  const uid=await verifyTelegram(request.headers.get("X-Telegram-Init-Data"),env.BOT_TOKEN);
+  if(!uid)return supportResponse({error:"auth"},401);
+  try{return supportResponse(await supportRead(env,uid));}catch{return supportResponse({error:"Поддержка временно недоступна."},503);}
+}
+const publicJob=j=>({id:j.id,uid:j.uid,media:j.media,status:j.status,ts:j.ts,cost:j.cost,kind:j.kind,attempt:j.attempt,hasRemote:!!j.remote});
+async function adminHelpApi(request,env,path){
+  if(!["GET","POST"].includes(request.method))return supportResponse({error:"method"},405);
+  if(env.PREVIEW_MODE==="1"||!env.LEDGER)return supportResponse({error:"Preview / конфигурация"},503);
+  const uid=await verifyTelegram(request.headers.get("X-Telegram-Init-Data"),env.BOT_TOKEN);
+  if(!uid)return supportResponse({error:"auth"},401);
+  if(!isAdmin(env,uid))return supportResponse({error:"forbidden"},403);
+  const url=new URL(request.url);
+  let b;if(request.method==="POST"){try{b=await supportBody(request);}catch{return supportResponse({error:"Неверный запрос."},400);}}
+  try{
+    if(path==="/api/admin/support"){
+      if(request.method==="GET"&&!url.searchParams.has("uid"))return supportResult(await ledger(env,"support:list",{status:url.searchParams.get("status")||"open"}));
+      const target=request.method==="GET"?url.searchParams.get("uid"):b.uid;
+      if(typeof target!=="string"||!/^\d{1,20}$/.test(target))return supportResult({error:"uid"});
+      if(request.method==="GET")return supportResponse(await supportRead(env,target));
+      if(b.action==="reply")return supportResult(await deliverSupportReply(env,target,typeof b.text==="string"?b.text.trim():"",b.id));
+      if(["close","reopen"].includes(b.action)){await supportRead(env,target);return supportResult(await ledger(env,"support:status",{uid:target,action:b.action}));}
+      return supportResponse({error:"Неверное действие."},400);
+    }
+    if(request.method==="GET")return supportResponse({jobs:(await ledger(env,"pending")).sort((a,b)=>a.ts-b.ts).map(publicJob)});
+    if(b.action!=="recheck"||!env.CYHUB_API_KEY)return supportResponse({error:"Сверка недоступна."},503);
+    const r=await ledger(env,"admin:recheck",{id:b.id});
+    if(!r.ok)return supportResult(r);
+    await inspectJob(env,r.job);
+    const j=await ledger(env,"get",{id:r.job.id});
+    return supportResponse({ok:true,job:publicJob(j)});
+  }catch{return supportResponse({error:"Временно недоступно. Проверь статус перед повтором."},503);}
 }
 
 /* ---------- Пополнение баланса ---------- */
