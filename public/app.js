@@ -129,13 +129,52 @@
   function filters(choices,selected,attr){
     return choices.map(function(x){return '<button class="filter-chip" data-'+attr+'="'+x[0]+'" aria-pressed="'+(x[0]===selected)+'">'+x[1]+'</button>';}).join("");
   }
+  var galleryMode="local",cloudSeq=0;
+  function storageTabs(){return '<div class="filter-strip" aria-label="Хранилище">'+filters([["local","На устройстве"],["cloud","В облаке"]],galleryMode,"storage")+'</div>';}
+  function wireStorage(){pg.querySelectorAll("[data-storage]").forEach(function(b){b.onclick=function(){galleryMode=b.dataset.storage;gallery();};});}
+  async function cloudGallery(){
+    var current=route,seq=++cloudSeq;clearURLs();
+    show("Галерея",storageTabs()+'<div class="card"><b>Облачная медиатека</b><p class="pgd" id="cloud-state" role="status">Загружаем работы…</p><div id="cloud-items"></div></div>');wireStorage();
+    var state=pg.querySelector("#cloud-state"),target=pg.querySelector("#cloud-items");
+    if(window.__previewSafe){state.textContent="Облачное хранилище пока не подключено в Preview. Твои локальные работы остаются на устройстве.";return;}
+    if(!H["X-Telegram-Init-Data"]){state.textContent="Открой студию через Telegram, чтобы увидеть свои работы.";return;}
+    try{
+      var r=await fetch("/api/media",{headers:H});
+      if(!r.ok)throw Error(r.status===503?"Облачное хранилище пока недоступно.":"Не удалось загрузить медиатеку.");
+      var a=await r.json();if(current!==route||seq!==cloudSeq||!target.isConnected)return;
+      state.textContent=a.used.items+" / "+a.limits.items+" работ · "+(a.used.bytes/1e6).toFixed(1)+" / "+a.limits.bytes/1e6+" МБ · хранение до "+a.limits.retentionDays+" дней";
+      if(!a.items.length){target.innerHTML=empty("▧","Твоё облако пока пустое","Здесь будут новые сохранённые результаты. Старые локальные работы автоматически не переносятся.",false);return;}
+      var grid=document.createElement("div");grid.className="gg";target.appendChild(grid);
+      a.items.forEach(function(it){
+        var b=document.createElement("button");b.className="gi cloud-tile";
+        var kind=document.createElement("strong");kind.textContent=(it.media==="video"?"▶ Видео":"▧ Фото")+(it.favorite?" · ★":"");
+        var date=document.createElement("small");date.textContent=new Date(it.created).toLocaleDateString("ru-RU");
+        b.append(kind,date);grid.appendChild(b);
+        b.onclick=async function(){b.disabled=true;state.textContent="Открываем работу…";try{
+          var f=await fetch("/api/media?id="+encodeURIComponent(it.id),{headers:H});if(!f.ok)throw Error("Работа сейчас недоступна.");
+          var blob=await f.blob();if(!M.validType(blob.type,it.media))throw Error("Формат не поддерживается.");
+          if(b.isConnected&&route===current&&seq===cloudSeq)cloudViewer(it,blob);
+        }catch(e){if(state.isConnected)state.textContent=e.message;}finally{b.disabled=false;}};
+      });
+    }catch(e){if(state.isConnected)state.textContent=e.message;}
+  }
+  function cloudViewer(it,blob){
+    clearURLs();var url=objectURL(blob),video=it.media==="video",q="?id="+encodeURIComponent(it.id);
+    show("Работа",'<button class="back-link" id="vb">‹ Назад</button><div class="work-media">'+(video?'<video class="big" controls playsinline src="'+url+'"></video>':'<img class="big" src="'+url+'" alt="Облачная работа">')+'</div><p class="work-date">В облаке до '+new Date(it.expires).toLocaleDateString("ru-RU")+'</p><div class="work-actions"><button class="pb main" id="vd">Скачать</button><button class="pb" id="vs">Поделиться</button><button class="pb" id="vf">'+(it.favorite?"★ В избранном":"☆ В избранное")+'</button><button class="pb danger" id="vx">Удалить из облака</button></div><p class="pgd" role="status" id="work-note"></p>');
+    var note=pg.querySelector("#work-note"),fav=pg.querySelector("#vf"),remove=pg.querySelector("#vx");
+    pg.querySelector("#vb").onclick=gallery;pg.querySelector("#vd").onclick=function(){dl(blob);};pg.querySelector("#vs").onclick=function(){shareBlob(blob);};
+    fav.onclick=async function(){fav.disabled=true;try{var r=await fetch("/api/media/favorite"+q,{method:"POST",headers:Object.assign({},H,{"Content-Type":"application/json"}),body:JSON.stringify({favorite:!it.favorite})});if(!r.ok)throw Error();it.favorite=(await r.json()).item.favorite;fav.textContent=it.favorite?"★ В избранном":"☆ В избранное";}catch{note.textContent="Не удалось обновить избранное.";}finally{fav.disabled=false;}};
+    remove.onclick=async function(){if(!confirm("Удалить работу из облака? Локальные копии останутся."))return;remove.disabled=true;try{var r=await fetch("/api/media"+q,{method:"DELETE",headers:H});if(!r.ok)throw Error();if(note.isConnected)gallery();}catch{note.textContent="Не удалось удалить работу. Попробуй снова.";}finally{remove.disabled=false;}};
+  }
   function gallery(){
-    var current=route;all().then(function(l){
-      if(current!==route)return;clearURLs();
+    if(galleryMode==="cloud"){cloudGallery();return;}
+    var current=route,seq=++cloudSeq;all().then(function(l){
+      if(current!==route||seq!==cloudSeq)return;clearURLs();
       var list=M.select(l,galleryMedia,galleryFav,gallerySort);
       var controls='<div class="page-intro"><p>На этом устройстве</p><span class="count">'+l.length+' / 20</span></div><div class="filter-strip" aria-label="Тип работы">'+filters([["all","Все"],["photo","Фото"],["video","Видео"]],galleryMedia,"gm")+'</div><div class="library-tools"><button class="filter-chip" id="gfav" aria-pressed="'+galleryFav+'">☆ Избранное</button><label class="sort-label">Сортировка <select id="gsort" aria-label="Сортировка"><option value="new"'+(gallerySort==="new"?" selected":"")+'>Новые</option><option value="old"'+(gallerySort==="old"?" selected":"")+'>Старые</option></select></label></div>';
       var body=list.length?'<div class="gg">'+list.map(function(it,i){var url=objectURL(it.blob),video=M.kind(it)==="video";return '<button class="gi media-tile" aria-label="Открыть '+(video?"видео":"фото")+' '+(i+1)+'" data-i="'+i+'">'+(video?'<video src="'+url+'" preload="metadata" muted playsinline></video>':'<img src="'+url+'" alt="">')+'<span class="tile-meta">'+(video?"▶ Видео":"Фото")+(it.favorite?" · ★":"")+'</span></button>';}).join("")+'</div>':empty("▧",galleryFav?"Нет избранных работ":galleryMedia==="video"?"Нет сохранённых видео":l.length?"Нет работ в этой категории":"Твоя галерея пока пуста",galleryMedia==="video"?"Готовые видео можно сохранить из Истории.":galleryFav?"Добавляй работы в избранное при просмотре.":"Создай первую работу — она сохранится на этом устройстве.",!galleryFav&&galleryMedia!=="video");
-      show("Галерея",controls+body+'<p class="storage-note">Хранятся последние 20 работ, включая избранные. Скачай важные файлы — очистка данных браузера удалит локальную галерею.</p>');
+      show("Галерея",storageTabs()+controls+body+'<p class="storage-note">Хранятся последние 20 работ, включая избранные. Скачай важные файлы — очистка данных браузера удалит локальную галерею.</p>');
+      wireStorage();
       pg.querySelectorAll("[data-gm]").forEach(function(b){b.onclick=function(){galleryMedia=b.dataset.gm;gallery();};});
       pg.querySelector("#gfav").onclick=function(){galleryFav=!galleryFav;gallery();};
       pg.querySelector("#gsort").onchange=function(){gallerySort=this.value;gallery();};
@@ -159,6 +198,7 @@
         var date=document.createElement("p");date.className="pgd";date.textContent=new Date(j.ts).toLocaleString("ru-RU");card.appendChild(date);
         if(j.status==="uncertain"){var note=document.createElement("p");note.className="pgd";note.textContent="Не запускай повторно: задача требует сверки с поставщиком. Напиши в поддержку.";card.appendChild(note);}
         if(j.status==="succeeded"){
+          if(j.archive==="limited"||j.archive==="unsupported"){var warning=document.createElement("p");warning.className="pgd";warning.textContent="Облачная копия не сохранена. Скачай файл, пока он доступен.";card.appendChild(warning);}
           var btn=document.createElement("button");btn.className="pb main";btn.textContent="Открыть файл";
           btn.onclick=async function(){btn.disabled=true;try{
             var f=await fetch("/api/task?id="+encodeURIComponent(j.id),{headers:H});

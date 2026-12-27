@@ -1,3 +1,4 @@
+import {mediaCommand} from "./media.js";
 // One globally coordinated Durable Object for monetary state. No KV read-modify-write.
 export const BONUS_RULES = Object.freeze({ start: 1, perFriend: 1, maxFriends: 10, dailyFree: 50 });
 export const QUEUE_RULES = Object.freeze({ maxPending:100, defaultConcurrent:3, maxConcurrent:5, maxAttempts:4, prepareMs:5*60_000, queueMs:30*60_000, startMs:2*60_000, runningMs:60*60_000 });
@@ -22,6 +23,7 @@ export class GenerationLedger {
       return [...(await this.storage.list({ prefix: "hist:" + a.uid + ":", reverse: true, limit: 50 })).values()];
     }
     return this.storage.transaction(async tx => {
+      if(cmd.startsWith("media:"))return mediaCommand(tx,cmd,a,now);
       const userKey = uid => "user:" + uid;
       const defaults = () => ({ free: BONUS_RULES.start, bal: 0, refs: 0, pendingRefs: 0 });
       const readUser = async (uid, seed) => {
@@ -158,7 +160,7 @@ export class GenerationLedger {
             await save(inviterId,inviter);
           }
         }
-        j.status=a.status;j.finished=now;await tx.delete("payload:"+j.id);
+        j.status=a.status;j.finished=now;if(a.status==="succeeded"&&typeof a.archive==="string")j.archive=a.archive;await tx.delete("payload:"+j.id);
         await tx.put("active:"+j.uid,Math.max(0,Number(await tx.get("active:"+j.uid)||0)-1));
         await putJob(j);
         // Delivery hint only for the transition, never replayed on duplicate settles.

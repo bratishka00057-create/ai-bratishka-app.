@@ -110,3 +110,5 @@ body:has(.pg:not([hidden])),body:has(#studio:not([hidden])){overflow:hidden}
 .pg[data-screen="Профиль"] .lf{margin:0}
 .pg[data-screen="Профиль"] .lf button{margin:0;text-decoration:none}
 @media(max-width:350px){.pg .profile-identity .account-avatar{width:60px;height:60px}.pg .profile-wallet{padding:17px}.pg .benefit{padding:13px 10px}.pg .profile-invite{padding:14px}.pg .profile-invite .row2 button{font-size:12px}}
+
+.pg .cloud-tile{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;aspect-ratio:1.55;background:linear-gradient(145deg,#19150e,#090806);color:#f3d68b}.pg .cloud-tile small{color:#aaa08b;font-size:12px}.pg .cloud-tile strong{font-size:16px}

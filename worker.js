@@ -1,3 +1,4 @@
+import {archiveEnabled,archiveResult,deleteArchived,objectKey,mediaType} from "./media.js";
 import { GenerationLedger, BONUS_RULES, QUEUE_RULES } from "./ledger.js";
 export { GenerationLedger };
 const BOT_USERNAME = "AI_Bratishka_AI_bot";
@@ -26,6 +27,7 @@ export default {
       return env.ASSETS.fetch(new Request(new URL("/index.html", request.url), request));
     }
     if (request.method === "POST" && path === "/api/generate") return generateApi(request, env, ctx);
+    if (path === "/api/media" || path === "/api/media/favorite") return mediaApi(request, env);
     if (request.method === "GET" && path === "/api/task") return taskApi(request, env);
     if (request.method === "GET" && path === "/api/history") return historyApi(request, env);
     if (request.method === "POST" && path === "/api/video") return videoApi(request, env, ctx);
@@ -336,8 +338,10 @@ async function inspectJob(env,j) {
     if(!art)return j; // Provider may publish the artifact later.
     const f=await cy(env,"/tasks/"+encodeURIComponent(j.remote)+"/artifacts/"+encodeURIComponent(art.index),{signal:AbortSignal.timeout(15_000)});
     if(!f.ok)return j;
-    await f.body?.cancel();
-    const settled=await ledger(env,"settle",{...fence,status:"succeeded"});
+    let archive="provider_only";
+    if(archiveEnabled(env))archive=await archiveResult(env,(cmd,args)=>ledger(env,cmd,args),j,f);
+    else{await f.body?.cancel();if(env.MEDIA_STORAGE_ENABLED==="1"&&env.PREVIEW_MODE!=="1")throw Error("archive misconfigured");}
+    const settled=await ledger(env,"settle",{...fence,status:"succeeded",archive});
     if(settled?.awardedTo){
       try{await tg(env,"sendMessage",{chat_id:settled.awardedTo,text:"🎉 Друг создал первую работу! Тебе +1 бесплатное фото 1K."});}
       catch(e){console.warn("referral notification failed");}
@@ -349,7 +353,7 @@ async function inspectJob(env,j) {
 async function taskApi(request, env) {
   const uid=await verifyTelegram(request.headers.get("X-Telegram-Init-Data"),env.BOT_TOKEN);
   if(!uid) return Response.json({error:"auth"},{status:401});
-  if(env.PREVIEW_MODE==="1" || env.GENERATION_ENABLED!=="1" || !env.LEDGER) return Response.json({error:"config"},{status:503});
+  if(env.PREVIEW_MODE==="1" || !env.LEDGER) return Response.json({error:"config"},{status:503});
   const id=new URL(request.url).searchParams.get("id")||"";
   if(!/^[A-Za-z0-9-]{16,80}$/.test(id)) return Response.json({error:"bad id"},{status:400});
   let j=await ledger(env,"get",{id,uid});
@@ -358,6 +362,13 @@ async function taskApi(request, env) {
   if(j.status==="uncertain")return Response.json({status:"uncertain",message:"Задача проверяется поддержкой. Не запускай её повторно."});
   if(j.status==="failed") return Response.json({status:"failed",error:"Генерация не удалась. Средства возвращены."});
   if(j.status!=="succeeded") return Response.json({status:j.status});
+  const m=await ledger(env,"media:get",{id,uid});
+  if(m){
+    if(["deleted","deleting"].includes(m.state)||m.expires<=Date.now())return mediaError(410,"Работа удалена или срок хранения истёк.");
+    if(m.state!=="ready"||!archiveEnabled(env))return mediaError(503,"Хранилище временно недоступно.");
+    return cloudResponse(env,m);
+  }
+  if(env.GENERATION_ENABLED!=="1")return mediaError(503,"Файл временно недоступен.");
   const r=await cy(env,"/tasks/"+encodeURIComponent(j.remote),{signal:AbortSignal.timeout(15_000)});
   if(!r.ok) return Response.json({status:"succeeded",error:"Файл временно недоступен."});
   const t=await r.json(), art=t.result?.artifacts?.[0];
@@ -366,12 +377,45 @@ async function taskApi(request, env) {
   if(!f.ok) return Response.json({status:"succeeded",error:"Файл временно недоступен."});
   return new Response(f.body,{headers:{"Content-Type":f.headers.get("Content-Type")||(j.media==="video"?"video/mp4":"image/jpeg"),"Cache-Control":"no-store"}});
 }
+const mediaError=(status,error)=>Response.json({error},{status,headers:{"Cache-Control":"private, no-store"}});
+async function cloudResponse(env,m){
+  try{
+    const f=await env.MEDIA_STORE.get(objectKey(m));
+    if(!f||f.size!==m.bytes||!mediaType(m.media,m.type)||f.httpMetadata?.contentType!==m.type){await f?.body?.cancel();return mediaError(503,"Файл временно недоступен.");}
+    return new Response(f.body,{headers:{"Content-Type":m.type,"Content-Length":String(m.bytes),"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+  }catch{return mediaError(503,"Файл временно недоступен.");}
+}
+async function mediaApi(request,env){
+  const uid=await verifyTelegram(request.headers.get("X-Telegram-Init-Data"),env.BOT_TOKEN);
+  if(!uid)return mediaError(401,"Войди через Telegram.");
+  if(!archiveEnabled(env)||!env.LEDGER)return mediaError(503,"Облако пока не подключено.");
+  const url=new URL(request.url),id=url.searchParams.get("id"),call=(cmd,args)=>ledger(env,cmd,args),method=request.method;
+  try{
+    if(url.pathname==="/api/media"&&method==="GET"&&!id)return Response.json(await call("media:list",{uid}),{headers:{"Cache-Control":"private, no-store"}});
+    if(!/^[A-Za-z0-9-]{16,80}$/.test(id||""))return mediaError(400,"Некорректный ID.");
+    const m=await call("media:get",{id,uid});
+    if(!m)return mediaError(404,"Работа не найдена.");
+    if(url.pathname==="/api/media"&&method==="DELETE"){
+      if(await deleteArchived(env,call,{id,uid}))return Response.json({ok:true});
+      return mediaError(409,"Работа ещё сохраняется.");
+    }
+    if(m.state==="deleted"||m.state==="deleting"||m.expires<=Date.now())return mediaError(410,"Работа удалена или срок хранения истёк.");
+    if(m.state!=="ready")return mediaError(503,"Работа ещё сохраняется.");
+    if(url.pathname==="/api/media"&&method==="GET")return cloudResponse(env,m);
+    if(url.pathname==="/api/media/favorite"&&method==="POST"){
+      let body;try{body=await request.json();}catch{return mediaError(400,"Некорректный запрос.");}
+      if(typeof body?.favorite!=="boolean")return mediaError(400,"Некорректный запрос.");
+      const item=await call("media:favorite",{id,uid,favorite:body.favorite});return item?Response.json({item},{headers:{"Cache-Control":"private, no-store"}}):mediaError(409,"Работа недоступна.");
+    }
+    return mediaError(405,"Метод не поддерживается.");
+  }catch{return mediaError(503,"Хранилище временно недоступно.");}
+}
 async function historyApi(request,env) {
   const uid=await verifyTelegram(request.headers.get("X-Telegram-Init-Data"),env.BOT_TOKEN);
   if(!uid) return Response.json({error:"auth"},{status:401});
   if(!env.LEDGER) return Response.json({error:"config"},{status:503});
   const jobs=await ledger(env,"history",{uid});
-  return Response.json({jobs:jobs.map(({id,media,status,ts,cost})=>({id,media,status,ts,cost}))},{headers:{"Cache-Control":"no-store"}});
+  return Response.json({jobs:jobs.map(({id,media,status,ts,cost,archive})=>({id,media,status,ts,cost,archive}))},{headers:{"Cache-Control":"no-store"}});
 }
 
 async function meApi(request, env) {
@@ -474,10 +518,16 @@ async function videoApi(request,env,ctx) {
   }
 }
 async function processJobs(env) {
-  if(env.PREVIEW_MODE==="1"||env.GENERATION_ENABLED!=="1"||!env.LEDGER||!env.CYHUB_API_KEY)return;
+  if(env.PREVIEW_MODE==="1"||!env.LEDGER)return;
+  const archive=archiveEnabled(env);
+  if(archive){
+    const call=(cmd,args)=>ledger(env,cmd,args);
+    for(const m of await call("media:expired"))try{await deleteArchived(env,call,{id:m.id,uid:m.uid,expired:true});}catch{console.error("archive cleanup failed");}
+  }
+  if(env.GENERATION_ENABLED!=="1"||!env.CYHUB_API_KEY)return;
   const now=Date.now(),jobs=await ledger(env,"pending");
   // Bounded batch: at most 5 status checks, 5 expiry transitions, 3 dispatches per tick.
-  const expired=jobs.filter(j=>(j.status==="preparing"&&now-j.ts>=QUEUE_RULES.prepareMs)||(j.status==="queued"&&now-j.ts>=QUEUE_RULES.queueMs)||(j.status==="starting"&&now-(j.started||j.ts)>=QUEUE_RULES.startMs)).slice(0,5);
+  const expired=jobs.filter(j=>(j.status==="preparing"&&now-j.ts>=QUEUE_RULES.prepareMs)||(j.status==="queued"&&now-j.ts>=QUEUE_RULES.queueMs)||(j.status==="starting"&&now-(j.started||j.ts)>=QUEUE_RULES.startMs)).slice(0,archive?3:5);
   for(const j of expired){
     try{
       if(j.status==="starting"){
@@ -486,10 +536,12 @@ async function processJobs(env) {
       }else await ledger(env,"settle",{id:j.id,status:"failed",expectedStatus:j.status});
     }catch(e){console.error("queue expiry:",e.message);}
   }
-  for(const j of jobs.filter(j=>j.status==="running"||(j.status==="uncertain"&&j.remote)).slice(0,5)){
+  const checking=jobs.filter(j=>j.status==="running"||(j.status==="uncertain"&&j.remote));
+  if(archive&&checking.length>3){const offset=Math.floor(now/60_000)%checking.length;checking.push(...checking.splice(0,offset));}
+  for(const j of checking.slice(0,archive?3:5)){
     try{await inspectJob(env,j);}catch(e){console.error("job reconciliation:",e.message);}
   }
-  for(let n=0;n<3;n++)await dispatchOne(env);
+  for(let n=0;n<(archive?2:3);n++)await dispatchOne(env);
 }
 
 async function supportApi(request, env) {
