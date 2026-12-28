@@ -1,3 +1,4 @@
+import {promoCommand} from "./promo.js";
 import {adminAccountCommand,accountBlocked} from "./admin-controls.js";
 import {chatCommand} from "./chat.js";
 import {starsCommand} from "./stars.js";
@@ -114,6 +115,7 @@ export class GenerationLedger {
         return { user: u, isNew: !seed };
       };
       const save = (uid, user) => tx.put(userKey(uid), user);
+      if(cmd.startsWith("promo:"))return promoCommand(tx,cmd,a,now,this.env,{readUser,save,blocked:uid=>accountBlocked(tx,uid)});
       if(cmd.startsWith("stars:"))return starsCommand(tx,cmd,a,now,{readUser,save,bump:delta=>bumpMetrics(tx,day,now,delta)});
       const putJob = async j => {
         await tx.put("job:" + j.id, j);
@@ -285,3 +287,4 @@ export class GenerationLedger {
     });
   }
 }
+

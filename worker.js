@@ -1,3 +1,4 @@
+import {promoConfig} from "./promo.js";
 import {adminControlsEnabled} from "./admin-controls.js";
 import {chatConfig,normalizeChat,callChatProvider,CHAT_LIMITS} from "./chat.js";
 import {starsPacks,starsRefundsEnabled,invoicePayload,parseInvoice} from "./stars.js";
@@ -59,6 +60,7 @@ async function routeRequest(request, env, ctx) {
     if (path === "/api/admin/support" || path === "/api/admin/jobs") return adminHelpApi(request, env, path);
     if (path === "/api/admin/payments") return adminPaymentsApi(request,env);
     if (path === "/api/admin/accounts") return adminAccountsApi(request,env);
+    if (path === "/api/promo" || path === "/api/admin/promos") return promoApi(request,env,path);
     if (path === "/api/admin/status") return adminStatusApi(request, env);
     if (request.method === "GET" && path === "/api/me") return meApi(request, env);
     if (request.method === "POST" && path === "/api/consent") return consentApi(request, env);
@@ -504,6 +506,29 @@ async function adminAccountsApi(request,env){
   const status=result.error?({not_found:404,disabled:503,conflict:409,balance_review:409,insufficient:409}[result.error]||400):200;
   return reply(result,status);
 }
+async function promoApi(request,env,path){
+  const reply=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
+  if(!promoConfig(env)||!env.LEDGER||!env.BOT_TOKEN)return reply({error:"disabled"},503);
+  const admin=path==="/api/admin/promos";if(!admin&&!env.LIMITS)return reply({error:"disabled"},503);
+  const uid=await verifyTelegram(request.headers.get("X-Telegram-Init-Data"),env.BOT_TOKEN);
+  if(!uid)return reply({error:"auth"},401);
+  if(admin?!isAdmin(env,uid):isAdmin(env,uid))return reply({error:"forbidden"},403);
+  const method=request.method;
+  if(admin?!["GET","POST"].includes(method):method!=="POST")return reply({error:"method"},405);
+  const limit=await apiLimit(env,uid,admin?"promoAdmin":"promoRedeem");if(limit)return limit;
+  let result;
+  if(admin&&method==="GET")result=await ledger(env,"promo:list",{actor:uid});
+  else{
+    const b=await boundedJson(request,2048);
+    if(admin){
+      if(b.action==="create")result=await ledger(env,"promo:create",{actor:uid,code:b.code,label:b.label,reward:b.reward,limit:b.limit,days:b.days});
+      else if(b.action==="state")result=await ledger(env,"promo:state",{actor:uid,code:b.code,active:b.active});
+      else return reply({error:"invalid"},400);
+    }else result=await ledger(env,"promo:redeem",{uid,code:b.code,seed:await seed(env,uid)});
+  }
+  const status=result.error?({disabled:503,forbidden:403,conflict:409,unavailable:409,account_cap:409,global_cap:409,review:409,campaign_cap:409,not_found:404}[result.error]||400):200;
+  return reply(result,status);
+}
 async function adminStatusApi(request,env){
   const reply=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
   if(request.method!=="GET")return reply({error:"method"},405);
@@ -516,7 +541,7 @@ async function adminStatusApi(request,env){
     const data=await ledger(env,"admin:status");
     const configured=Number(env.MAX_CONCURRENT_GENERATIONS);
     const concurrent=Number.isInteger(configured)&&configured>=1&&configured<=QUEUE_RULES.maxConcurrent?configured:QUEUE_RULES.defaultConcurrent;
-    return reply({...data,config:{generationEnabled:env.GENERATION_ENABLED==="1",providerConfigured:!!env.CYHUB_API_KEY,archiveEnabled:archiveEnabled(env),alertsEnabled:env.ADMIN_ALERTS_ENABLED==="1",concurrent},providerExpensesRub:null,netProfitRub:null});
+    return reply({...data,config:{promoEnabled:!!promoConfig(env),generationEnabled:env.GENERATION_ENABLED==="1",providerConfigured:!!env.CYHUB_API_KEY,archiveEnabled:archiveEnabled(env),alertsEnabled:env.ADMIN_ALERTS_ENABLED==="1",concurrent},providerExpensesRub:null,netProfitRub:null});
   }catch{return reply({error:"unavailable"},503);}
 }
 async function meApi(request, env) {
@@ -527,7 +552,7 @@ async function meApi(request, env) {
     if (isAdmin(env, uid)) return Response.json({ admin: true, free: 0, bal: 0, refs: 0, link, payments_enabled: false, prices: { photo: PHOTO_PRICES, video: PRICE_VIDEO } });
   if (!env.LIMITS) return Response.json({ error: "config" }, { status: 503 });
   const { user,freeAttemptsToday,freeAttemptsLimit } = await getUser(env, uid);
-    return Response.json({ payments_enabled: starsPacks(env).length > 0, free: user.free, free_attempts_today:freeAttemptsToday, free_attempts_limit:freeAttemptsLimit, bal: user.bal, refs: user.refs || 0, pending_refs: user.pendingRefs || 0, ref_max: REF_MAX, link, price_photo: PRICE_PHOTO, price_video: PRICE_VIDEO, prices: { photo: PHOTO_PRICES, video: PRICE_VIDEO } });
+    return Response.json({ payments_enabled: starsPacks(env).length > 0, promo_enabled: !!promoConfig(env), free: user.free, free_attempts_today:freeAttemptsToday, free_attempts_limit:freeAttemptsLimit, bal: user.bal, refs: user.refs || 0, pending_refs: user.pendingRefs || 0, ref_max: REF_MAX, link, price_photo: PRICE_PHOTO, price_video: PRICE_VIDEO, prices: { photo: PHOTO_PRICES, video: PRICE_VIDEO } });
 }
 
 async function consentApi(request, env) {
@@ -861,3 +886,4 @@ async function sendFileApi(request, env) {
   const j = await r.json().catch(() => ({}));
   return j.ok ? Response.json({ ok: true }) : Response.json({ error: "Telegram не принял файл" }, { status: 502 });
 }
+

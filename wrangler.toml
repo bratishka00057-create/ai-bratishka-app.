@@ -6,6 +6,8 @@ compatibility_date = "2026-11-15"
 PREVIEW_MODE = "1"
 GENERATION_ENABLED = "0"
 STARS_PAYMENTS_ENABLED = "0"
+PROMO_ENABLED = "0"
+# PROMO_TOTAL_CREDIT_CAP intentionally unset until owner approves a total credit budget.
 STARS_REFUNDS_ENABLED = "0"
 CHAT_OWNER_TRIAL_ENABLED = "0"
 ADMIN_USER_CONTROLS_ENABLED = "0"
@@ -29,3 +31,4 @@ class_name = "GenerationLedger"
 tag = "preview-ledger-v1"
 new_sqlite_classes = ["GenerationLedger"]
 # No production KV, bot token, payment token or provider credentials.
+

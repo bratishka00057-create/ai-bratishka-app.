@@ -169,3 +169,16 @@ body:has(.pg:not([hidden])),body:has(#studio:not([hidden])){overflow:hidden}
 .pg .te-form small{color:#b1a38b;font-size:12px}
 .pg .te-form textarea{resize:vertical;min-height:180px;line-height:1.55}
 .pg .te-form input[type=file]{padding:9px;font-size:16px}
+
+
+/* Promo campaigns and redemption — responsive with existing premium cards. */
+.pg .promo-card{margin:12px 0;padding:16px;min-width:0}
+.pg .promo-card label{display:grid;gap:7px;margin:12px 0;color:#d9cdb6;font-size:14px;min-width:0}
+.pg .promo-card input{width:100%;min-width:0;border:1px solid rgba(217,173,82,.35);background:#100e0b;color:#f6f1e7;border-radius:12px;padding:12px;font-size:16px}
+.pg .promo-card .pb{width:100%;margin-top:8px;min-height:44px}
+.pg .promo-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.pg .promo-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.pg .promo-head strong{font-size:17px;color:#f3d68b;overflow-wrap:anywhere;min-width:0}
+.pg .promo-state{font-size:12px;color:#d9cdb6;border:1px solid #62512e;border-radius:999px;padding:4px 9px}
+.pg .promo-card progress{display:block;width:100%;height:8px;margin:8px 0;accent-color:#d9ad52}
+.pg #admin-promos[hidden],.pg #promo-entry[hidden]{display:none!important}

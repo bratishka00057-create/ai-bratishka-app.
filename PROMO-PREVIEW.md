@@ -1,0 +1,7 @@
+# Promo campaigns — Preview only
+- Profile > Activate promo code; Admin > Promo codes. Demo code DEMO-START awards one simulated 1K photo attempt, stored only in the current browser tab. Admin creation, pause/resume and redemption are simulated in Preview, including use counts and credits. No actual generation or ledger mutation.
+- Live routes are explicitly disabled by default (including Preview even with flags set). Activation requires separately approved PROMO_ENABLED=1 and PROMO_TOTAL_CREDIT_CAP (lifetime cap 1–10000 free attempts), verified Telegram identity and configured owner. Do not set these before owner approval.
+- 1–3 free 1K attempts per code; 1–1000 activations, 1–90 days from creation; 3 lifetime promo attempts per account, 100 campaigns max. Existing automatic welcome/referral credits unchanged. No ruble/Stars credits.
+- All successful redemption state (receipt, user credit, campaign/global/account counters) is atomic in the same Durable Object and included in its existing full ledger backup. Existing generation caps remain in force. Codes are immutable; pause/resume only, no deleting/reusing codes or revoking previously issued attempts.
+- Campaign label identifies advertising source. Statistics count activations and issued attempts, not revenue, actual generation, or ad conversion.
+- Before enabling: review free-attempt budget and unit costs, test production-authenticated flow under controlled conditions, obtain owner approval. No real payment or provider tests performed.

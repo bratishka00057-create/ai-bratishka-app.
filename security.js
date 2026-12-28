@@ -62,7 +62,7 @@ export function secretMatches(actual,expected){
   if(!actual||!expected||actual.length!==expected.length)return false;
   let diff=0;for(let i=0;i<actual.length;i++)diff|=actual.charCodeAt(i)^expected.charCodeAt(i);return diff===0;
 }
-export const API_LIMITS=Object.freeze({adminAccounts:[20,20],upload:[12,240],sendfile:[5,30],artifact:[8,80]});
+export const API_LIMITS=Object.freeze({adminAccounts:[20,20],promoRedeem:[5,60],promoAdmin:[20,20],upload:[12,240],sendfile:[5,30],artifact:[8,80]});
 export async function rateCommand(tx,a,now){
   if(!Object.hasOwn(API_LIMITS,a.action)||!/^\d{1,20}$/.test(String(a.uid)))throw Error("rate args");
   const [userMax,globalMax]=API_LIMITS[a.action],minute=Math.floor(now/60000);
@@ -71,3 +71,4 @@ export async function rateCommand(tx,a,now){
   if(uc>=userMax||gc>=globalMax)return {ok:false,retryAfter:Math.ceil((60000-now%60000)/1000)};
   await tx.put(uk,{minute,count:uc+1});await tx.put(gk,{minute,count:gc+1});return {ok:true};
 }
+
