@@ -145,3 +145,27 @@ body:has(.pg:not([hidden])),body:has(#studio:not([hidden])){overflow:hidden}
 .pg .ac-settings .ac-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #30291f}
 .pg .ac-toggle input{width:22px;height:22px;accent-color:#d9ad52}
 .pg #ac-confirm{padding:10px 0}
+
+/* Template editor is local-only, separate from the public gallery. */
+.pg .te-filters input[type=search],.pg .te-filters select,.pg .te-form input:not([type=checkbox]),.pg .te-form select,.pg .te-form textarea{width:100%;min-width:0;font:inherit;font-size:16px;box-sizing:border-box;color:#f5efe5;background:#151311;border:1px solid #554633;border-radius:12px;padding:12px}
+.pg .te-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.pg .te-filters label,.pg .te-form label{display:grid;gap:6px;margin:12px 0;color:#d9cdb6;font-size:14px}
+.pg .te-check{display:flex!important;justify-content:space-between;align-items:center;gap:10px}
+.pg .te-check input{width:22px;height:22px;accent-color:#d9ad52;flex:none}
+.pg .te-item{display:flex;width:100%;text-align:left;gap:12px;margin:6px 0;align-items:center}
+.pg .te-thumb{flex:0 0 56px;width:56px;height:56px;display:grid;place-items:center;overflow:hidden;border-radius:10px;background:#282116;font-size:9px;color:#b1a38b;text-align:center}
+.pg .te-thumb img,.pg .te-main-cover img{width:100%;height:100%;object-fit:cover}
+.pg .te-item-copy{flex:1;min-width:0;overflow-wrap:anywhere}
+.pg .te-item-copy b{font-size:15px;display:block}
+.pg .te-state{font-size:12px;color:#e3c28a;white-space:nowrap;flex:none}
+.pg .te-more,.pg .te-form .pb{width:100%;margin-top:8px}
+.pg .te-more[hidden]{display:none}
+.pg .te-preview{padding:0;overflow:hidden}
+.pg .te-main-cover{height:220px;display:grid;place-items:center;color:#b1a38b;background:linear-gradient(145deg,#32291d,#101012);overflow:hidden}
+.pg .te-main-cover img{object-fit:contain}
+.pg .te-preview-copy{padding:15px}
+.pg .te-preview-copy h2{color:#f5efe5;font-size:22px;overflow-wrap:anywhere;margin:5px 0}
+.pg .te-preview-copy span,.pg .te-preview-copy p{color:#c4b391;font-size:13px;margin:3px 0}
+.pg .te-form small{color:#b1a38b;font-size:12px}
+.pg .te-form textarea{resize:vertical;min-height:180px;line-height:1.55}
+.pg .te-form input[type=file]{padding:9px;font-size:16px}

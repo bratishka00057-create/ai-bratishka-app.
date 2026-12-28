@@ -124,6 +124,18 @@
     'Тренды|Русская зима|f': 'russian-winter.jpg'
   };
 
+  // Expose an independent, read-only snapshot only to the isolated Preview editor.
+  // Never apply drafts to T, favorites, cover mapping, or generation prompts.
+  if(window.__previewSafe){
+    var ids=new Map();
+    var snapshot=T.map(function(t){
+      var key=JSON.stringify([t.c,t.n,t.g||"u"]),ordinal=(ids.get(key)||0)+1;ids.set(key,ordinal);
+      var cover=TEMPLATE_COVERS[[t.c,t.n,t.g||"u"].join("|")];
+      return Object.freeze({id:JSON.stringify([key,ordinal]),title:t.n,category:t.c,gender:t.g||"u",ratio:t.ratio||"",photo:!!t.photo,prompt:t.p,cover:cover?"/template-covers/"+cover:null});
+    });
+    window.BrTemplateCatalog=Object.freeze({read:function(){return snapshot.map(function(t){return {...t};});},categories:function(){return CATS.map(function(c){return c[0];});}});
+  }
+
   function draw() {
     var l = list(), shown = l.slice(0, limit);
     document.getElementById("tcnt").textContent = l.length+" из "+T.length;
