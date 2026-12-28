@@ -7,7 +7,7 @@
   if (hit) hit.addEventListener("click", function (e) { fresh = e.isTrusted; }, true);
 
   new MutationObserver(function () {
-    if (studio.hidden) return;
+    if (studio.hidden) { window.__tpl=null; var pr=$("#prompt");if(pr)pr.value="";var clear=$("#clear-photo");if(clear)clear.click();return; }
     var r = $("#result"), a = $("#acts"), s = $("#status"), p = $("#photo"), pr = $("#prompt");
     if (r) { r.style.display = "none"; r.removeAttribute("src"); }
     if (a) a.hidden = true;

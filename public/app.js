@@ -81,7 +81,7 @@
     if (d.admin) left.textContent = "Безлимит";
     else if (d.free != null) left.textContent = "Баланс: " + d.bal + " ₽" + (d.free ? " · бесплатных фото: " + d.free : "") + ". Фото " + d.price_photo + " ₽, видео " + d.price_video + " ₽.";
   }
-  new MutationObserver(function () { if (!$("#studio").hidden) me().then(showLeft); })
+  new MutationObserver(function () { if (!$("#studio").hidden && !window.__previewSafe && tg && tg.initData) me().then(showLeft); })
     .observe($("#studio"), { attributes: true, attributeFilter: ["hidden"] });
 
   /* --- перехват результатов: сохраняем в галерею, обновляем счётчик --- */
@@ -89,7 +89,7 @@
   window.fetch = function (u) {
     var isGen = u === "/api/generate";
     var pr = isGen ? $("#prompt").value : "";
-    var tpl = isGen && window.__tpl && pr.indexOf(window.__tpl.label.trim()) >= 0 ? window.__tpl : null;
+    var tpl = isGen && window.__tpl ? window.__tpl : null;
     return f1.apply(this, arguments).then(function (r) {
       if (isGen && r.ok) {
         r.clone().json().then(function (a) {
@@ -485,3 +485,4 @@
   navs.forEach(function(n){n.addEventListener("click",function(){route++;clearURLs();},true);});
   [closePg, gallery, history, video, profile].forEach(function (fn, i) { if (navs[i]) navs[i].addEventListener("click", fn); });
 })();
+

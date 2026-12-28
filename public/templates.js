@@ -188,16 +188,16 @@
     try {
       if (u === "/api/generate" && o && o.body instanceof FormData && window.__tpl) {
         var t = window.__tpl, p = String(o.body.get("prompt") || ""), lab = t.label.trim(), at = p.indexOf(lab);
-        if (at >= 0) {
+        {
           if (t.photo && !o.body.get("input_image_0")) {
             return Promise.resolve(new Response(JSON.stringify({ error: "Для этого шаблона загрузи своё фото." }), { status: 400, headers: { "Content-Type": "application/json" } }));
           }
-          var extra = p.slice(at + lab.length).trim();
+          var extra = at>=0?p.slice(at + lab.length).trim():p.replace(/^Edit the supplied photograph\.[\s\S]*?User instruction:\s*/,"").trim();
           o.body.set("prompt", t.prompt + (extra ? " Additional wishes: " + extra : ""));
           if (t.ratio) o.body.set("ratio", t.ratio);
         }
       }
-    } catch (err) {}
+    } catch (err) {return Promise.resolve(new Response(JSON.stringify({error:"Не удалось подготовить шаблон."}),{status:400,headers:{"Content-Type":"application/json"}}));}
     return f0.apply(this, arguments);
   };
 

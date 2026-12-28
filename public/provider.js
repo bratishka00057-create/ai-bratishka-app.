@@ -14,27 +14,24 @@
       fr.readAsDataURL(blob);
     });
   }
-  function shrink(f) {
-    return createImageBitmap(f).then(function (b) {
-      var s = Math.min(1, 1536 / Math.max(b.width, b.height)), c = document.createElement("canvas");
-      c.width = Math.max(1, Math.round(b.width * s)); c.height = Math.max(1, Math.round(b.height * s));
-      c.getContext("2d").drawImage(b, 0, 0, c.width, c.height);
-      return new Promise(function (r) { c.toBlob(r, "image/jpeg", 0.9); });
-    });
-  }
-
-  /* второе фото (необязательно) */
-  var pv = $("#prev"), ph2 = null, lb2 = null;
-  if (pv) {
-    var box = document.createElement("div");
-    box.innerHTML = '<label class="file" style="margin-top:12px!important"><input type="file" id="photo2" accept="image/jpeg,image/png,image/webp"><span id="fname2">＋ Второе фото: в полный рост (для некоторых шаблонов обязательно)</span></label>';
-    pv.parentNode.insertBefore(box, pv.nextSibling);
-    ph2 = $("#photo2"); lb2 = $("#fname2");
-    ph2.addEventListener("change", function () { lb2.textContent = ph2.files[0] ? "Второе фото выбрано ✓" : "＋ Второе фото: в полный рост (для некоторых шаблонов обязательно)"; });
-    var studio = $("#studio");
-    if (studio) new MutationObserver(function () {
-      if (!studio.hidden) { ph2.value = ""; lb2.textContent = "＋ Второе фото: в полный рост (для некоторых шаблонов обязательно)"; }
-    }).observe(studio, { attributes: true, attributeFilter: ["hidden"] });
+  /* Optional second reference. Invalid or pending selection cannot silently disappear. */
+  var pv = $("#prev"), ph2 = null, lb2 = null, second = window.BrUpload.selection();
+  if(pv){
+    var box=document.createElement("div");
+    box.innerHTML='<label class="file" style="margin-top:12px!important"><input type="file" id="photo2" accept="image/jpeg,image/png,image/webp"><span id="fname2">＋ Второе фото: в полный рост</span></label><button type="button" class="pb clear-photo" id="clear-photo2" hidden>Удалить второе фото</button><p class="pgd" id="photo2-feedback" role="status">Необязательно, если шаблон не требует два фото.</p>';
+    pv.parentNode.insertBefore(box,$("#photo-feedback").nextSibling);
+    ph2=$("#photo2");lb2=$("#fname2");
+    function drawSecond(){
+      var state=second.get();
+      lb2.textContent=state.pending?"Проверяем второе фото…":state.file?"Второе фото выбрано ✓":"＋ Второе фото: в полный рост";
+      $("#clear-photo2").hidden=!state.file&&!state.pending&&!state.error;
+      $("#photo2-feedback").textContent=state.error|| (state.pending?"Проверяем файл…":"Необязательно, если шаблон не требует два фото.");
+    }
+    function clearSecond(){second.clear();ph2.value="";drawSecond();}
+    ph2.addEventListener("change",async function(){var work=second.choose(ph2.files[0]);drawSecond();await work;drawSecond();});
+    $("#clear-photo2").onclick=clearSecond;
+    var studio=$("#studio");
+    if(studio)new MutationObserver(function(){clearSecond();}).observe(studio,{attributes:true,attributeFilter:["hidden"]});
   }
 
   function ratioFor(p) {
@@ -72,18 +69,19 @@
 
   window.fetch = async function (u, o) {
     if (u !== "/api/generate") return f0.apply(this, arguments);
+    if(window.__previewSafe)return json({error:"Генерация отключена в Preview."},503);
     try {
       if (o && o.body instanceof FormData) {
         var pp = String(o.body.get("prompt") || ""), rt = ratioFor(pp);
-        if (/\[RAW\]/.test(pp) && /двум загруженным/.test(pp) && !(ph2 && ph2.files && ph2.files[0])) {
+        var f2=second.requireReady();
+        if (/\[RAW\]/.test(pp) && /двум загруженным/.test(pp) && !f2) {
           return json({ error: "Для этого шаблона нужны два фото: первое с лицом крупно, второе в полный рост. Добавь второе фото ниже." }, 400);
         }
         o.body.set("prompt", rewrite(pp));
         if (rt && !o.body.get("ratio")) o.body.set("ratio", rt);
-        var f2 = ph2 && ph2.files && ph2.files[0];
-        if (f2 && o.body.get("input_image_0")) o.body.set("input_image_1", await shrink(f2), "photo2.jpg");
+        if(f2){if(!o.body.get("input_image_0"))throw Error("Сначала выбери первое фото.");var prepared=(await window.BrUpload.prepare(f2)).blob;window.BrUpload.checkPair(o.body.get("input_image_0"),prepared);o.body.set("input_image_1",prepared,"photo2.jpg");}
       }
-    } catch (err) {}
+    } catch (err) {return json({error:err.message||"Не удалось подготовить фото."},400);}
     var hdr = { "X-Telegram-Init-Data": (o && o.headers && o.headers["X-Telegram-Init-Data"]) || "" };
     var r = await f0.apply(this, arguments);
     var a;
