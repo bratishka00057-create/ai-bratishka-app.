@@ -65,7 +65,7 @@
       c.innerHTML='<h2 class="section-title">Поддержка</h2><div class="profile-links"><button class="menu-row" id="supbtn"><span class="menu-icon" aria-hidden="true">?</span><span><b>Техническая поддержка</b><small>Вопросы, проблемы и возвраты</small></span><span class="chevron" aria-hidden="true">›</span></button><button class="menu-row" id="emailbtn"><span class="menu-icon" aria-hidden="true">✉</span><span><b>Написать на почту</b><small>jonni00057@yandex.ru</small></span><span class="chevron" aria-hidden="true">›</span></button></div>';
       pg.insertBefore(c,pg.querySelector(".lf"));
       var buy=pg.querySelector("#buybtn");
-      if(buy)buy.onclick=function(){if(window.__previewSafe)return;var u="https://t.me/AI_Bratishka_AI_bot?start=buy";if(tg&&tg.openTelegramLink)tg.openTelegramLink(u);else window.open(u,"_blank","noopener");};
+      if(buy)buy.onclick=function(){if(window.__previewSafe||buy.disabled)return;var u="https://t.me/AI_Bratishka_AI_bot?start=buy";if(tg&&tg.openTelegramLink)tg.openTelegramLink(u);else window.open(u,"_blank","noopener");};
       c.querySelector("#emailbtn").onclick=function(){location.href="mailto:jonni00057@yandex.ru";};
       c.querySelector("#supbtn").onclick=function(){if(!tg||!tg.initData||window.__previewSafe){m.hidden=false;$("#sct").textContent="Диалог доступен в рабочем Telegram-боте. Можно написать на указанную ниже почту.";$("#sut").disabled=true;$("#suo").disabled=true;return;}open();};
     }

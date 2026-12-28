@@ -82,3 +82,41 @@ test("Telegram signed identity rejects duplicate fields, bots and invalid numeri
  for(const v of [signed({id:17,is_bot:true}),signed({id:"17"}),signed({id:-17}),signed({id:17},true)])assert.equal((await req(v)).status,401);
  const r=await req(signed({id:17}));assert.equal(r.status,200);assert.equal((await r.json()).antiAbuse.freeAttemptsLimit,75);
 });
+
+test("owner manual balance changes are idempotent and never overdraw; Preview denies even an owner",async()=>{
+ const env={...testBudget(),ADMIN_ID:"17",ADMIN_USER_CONTROLS_ENABLED:"1",PREVIEW_MODE:"0"};
+ const d=new GenerationLedger({storage:new MockStorage()},env);
+ const run=(cmd,args={})=>d.run(cmd,{now:ts,...args});
+ await run("user",{uid:"18",seed:{free:0,bal:100}});
+ const op={actor:"17",uid:"18",id:"audit-credit-000001",action:"credit",amount:50,reason:"test compensation"};
+ assert.equal((await run("admin:account-change",{...op,actor:"18"})).error,"disabled");
+ const results=await Promise.all(Array.from({length:10},()=>run("admin:account-change",op)));
+ assert.equal(results.filter(x=>x.ok&&!x.duplicate).length,1);
+ assert.equal((await run("user",{uid:"18"})).user.bal,150);
+ assert.equal((await run("admin:account-change",{...op,amount:51})).error,"conflict");
+ assert.equal((await run("admin:account-change",{...op,id:"audit-debit-000001",action:"debit",amount:151})).error,"insufficient");
+ assert.equal((await run("admin:account-change",{...op,id:"audit-block-000001",action:"block",amount:0})).ok,true);
+ assert.equal((await run("reserve",{uid:"18",id:"audit-job-000001",price:30,media:"photo"})).reason,"blocked");
+ env.PREVIEW_MODE="1";
+ assert.equal((await run("admin:accounts",{actor:"17"})).error,"disabled");
+ assert.equal((await run("admin:account-change",{...op,id:"audit-credit-000002"})).error,"disabled");
+ assert.equal((await run("user",{uid:"18"})).user.bal,150);
+});
+test("synthetic Stars payment and refund are applied once, with mismatch rejected",async()=>{
+ const d=setup(),run=(cmd,args={})=>d.run(cmd,{now:ts,...args}),id="a".repeat(32),attempt="b".repeat(32);
+ const uid="18",base={id,uid,stars:20,currency:"XTR"};
+ await run("user",{uid,seed:{free:0,bal:0}});
+ assert.equal((await run("stars:create",{id,uid,credit:100,stars:20})).ok,true);
+ assert.equal((await run("stars:checkout",{...base,stars:21,query:"mock-checkout"})).ok,false);
+ assert.equal((await run("stars:checkout",{...base,query:"mock-checkout"})).ok,true);
+ const paid=await Promise.all(Array.from({length:10},()=>run("stars:paid",{...base,charge:"mock-charge"})));
+ assert.equal(paid.filter(x=>x.ok&&!x.duplicate).length,1);
+ assert.equal((await run("user",{uid})).user.bal,100);
+ assert.equal((await run("stars:refund_reserve",{id,attempt})).ok,true);
+ assert.equal((await run("stars:refund_reserve",{id,attempt})).ok,false);
+ const refunded=await Promise.all(Array.from({length:10},()=>run("stars:refunded",{...base,charge:"mock-charge"})));
+ assert.equal(refunded.filter(x=>x.ok&&!x.duplicate).length,1);
+ assert.equal((await run("user",{uid})).user.bal,0);
+ const m=(await run("admin:status")).total;
+ assert.equal(m.topupsRub,100);assert.equal(m.starsReceived,20);assert.equal(m.starsRefunded,20);assert.equal(m.starsBalanceReversedRub,100);
+});

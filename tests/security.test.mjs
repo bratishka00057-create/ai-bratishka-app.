@@ -67,3 +67,15 @@ test("CSP excludes unsafe inline scripts and permits Telegram web framing",()=>{
  assert.match(CSP,/frame-ancestors 'self' https:\/\/web\.telegram\.org/);
  assert(!CSP.includes("'unsafe-eval'"));
 });
+
+test("wallet availability is server-controlled, requires complete Stars config; no external calls",async()=>{
+ const env={BOT_TOKEN:token,ADMIN_ID:"17",LIMITS:{get:async()=>null},LEDGER:{idFromName:()=>1,get:()=>({fetch:async()=>Response.json({user:{bal:100,free:2,refs:0},freeAttemptsToday:0,freeAttemptsLimit:5})})},WEBHOOK_SECRET:"synthetic"};
+ const call=(uid,extra={})=>worker.fetch(req("/api/me",{headers:{"X-Telegram-Init-Data":auth(uid)}}),{...env,...extra},context);
+ for(const extra of [{},{STARS_PAYMENTS_ENABLED:"1"},{STARS_PAYMENTS_ENABLED:"1",STARS_PACKS_JSON:'{"100":0}'},{STARS_PAYMENTS_ENABLED:"0",STARS_PACKS_JSON:'{"100":10}'},{STARS_PAYMENTS_ENABLED:"1",STARS_PACKS_JSON:'{"100":10}',WEBHOOK_SECRET:""}]){
+  const r=await call(5,extra);assert.equal(r.status,200);const d=await r.json();assert.equal(d.bal,100);assert.equal(d.payments_enabled,false);
+ }
+ const configured={STARS_PAYMENTS_ENABLED:"1",STARS_PACKS_JSON:'{"100":10}'};
+ assert.equal((await (await call(5,configured)).json()).payments_enabled,true);
+ assert.equal((await (await call(17,configured)).json()).payments_enabled,false);
+ assert.equal((await call(5,{...configured,PREVIEW_MODE:"1"})).status,503);
+});

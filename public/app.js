@@ -423,7 +423,7 @@
     var preview=!!window.__previewSafe;
     var state=preview?"Тестовая версия":signed?"Аккаунт Telegram":"Гостевой режим";
     show("Профиль", '<div class="account-head profile-identity"><div class="account-avatar" aria-hidden="true">'+esc(Array.from(name)[0].toUpperCase())+'</div><div class="identity-copy"><h2>'+esc(name)+'</h2><p>'+esc(u.username?"@"+u.username:signed?"Аккаунт Telegram":"Личный кабинет")+'</p><span class="profile-state">'+state+'</span></div></div>'+
-      '<div class="balance-card profile-wallet"><div class="wallet-top"><span>Доступный баланс</span><button class="wallet-refresh" id="wallet-refresh" aria-label="Обновить баланс" '+(signed?'':'disabled')+'>↻</button></div><strong id="bal" aria-live="polite">—</strong><p id="balance-note">'+(signed?"Загружаем баланс…":"Войди через Telegram, чтобы увидеть баланс.")+'</p><button class="pb main" id="buybtn" disabled>Пополнить баланс</button><p class="wallet-caption">'+(preview?"Оплата отключена в Preview.":signed?"":"Пополнение доступно в Telegram.")+'</p></div>'+
+      '<div class="balance-card profile-wallet"><div class="wallet-top"><span>Доступный баланс</span><button class="wallet-refresh" id="wallet-refresh" aria-label="Обновить баланс" '+(signed?'':'disabled')+'>↻</button></div><strong id="bal" aria-live="polite">—</strong><p id="balance-note">'+(signed?"Загружаем баланс…":"Войди через Telegram, чтобы увидеть баланс.")+'</p><button class="pb main" id="buybtn" disabled>Пополнить баланс</button><p class="wallet-caption" id="wallet-caption">'+(preview?"Оплата отключена в Preview.":signed?"":"Пополнение доступно в Telegram.")+'</p></div>'+
       '<div class="profile-benefits"><div class="benefit"><span>Бесплатные фото</span><strong id="free-count">—</strong><small>Доступно · 1K</small></div><div class="benefit"><span>Бонусы за друзей</span><strong id="ref-count">—</strong><small>Начислено</small></div></div>'+
       '<h2 class="section-title">Мои работы</h2><div class="profile-links"><button class="menu-row" data-profile-nav="1"><span class="menu-icon" aria-hidden="true">▧</span><span><b>Галерея</b><small>Сохранённые фото и видео</small></span><span class="chevron" aria-hidden="true">›</span></button><button class="menu-row" data-profile-nav="2"><span class="menu-icon" aria-hidden="true">◷</span><span><b>История генераций</b><small>Статус и результаты работ</small></span><span class="chevron" aria-hidden="true">›</span></button></div>'+
        '<div id="admin-entry" '+(preview?'':'hidden')+' class="profile-links"><button class="menu-row" id="admin-open"><span class="menu-icon" aria-hidden="true">◈</span><span><b>Панель управления</b><small>'+(preview?"Preview · демоуправление":"Статистика студии")+'</small></span><span class="chevron" aria-hidden="true">›</span></button></div>'+
@@ -438,6 +438,7 @@
       refresh.disabled=true;
       pg.querySelector("#admin-entry").hidden=!preview;
       pg.querySelector("#buybtn").disabled=true;
+      pg.querySelector("#wallet-caption").textContent=preview?"Оплата отключена в Preview.":"Проверяем доступность пополнения…";
       pg.querySelector("#ref-copy").disabled=true;
       pg.querySelector("#ref-share").disabled=true;
       pg.querySelector("#lk").hidden=true;
@@ -453,6 +454,7 @@
       refresh.disabled=false;
       if(!d||d.error||d.err||(!d.admin&&!Number.isFinite(d.bal))){
         pg.querySelector("#balance-note").textContent=preview?"Баланс недоступен в Preview.":"Не удалось загрузить баланс. Попробуй обновить.";
+        pg.querySelector("#wallet-caption").textContent=preview?"Оплата отключена в Preview.":"Пополнение пока недоступно.";
         note.textContent="Приглашения пока недоступны.";
         return;
       }
@@ -461,7 +463,9 @@
       pg.querySelector("#balance-note").textContent=d.admin?"Режим администратора":"Доступно для генераций";
       if(Number.isFinite(d.free))pg.querySelector("#free-count").textContent=d.free;
       if(Number.isFinite(d.refs))pg.querySelector("#ref-count").textContent=d.refs;
-      if(!preview&&!d.admin)pg.querySelector("#buybtn").disabled=false;
+      var canPay=!preview&&d.admin!==true&&d.payments_enabled===true;
+      pg.querySelector("#buybtn").disabled=!canPay;
+      pg.querySelector("#wallet-caption").textContent=preview?"Оплата отключена в Preview.":d.admin?"Пополнение владельцу не требуется.":canPay?"Оплата через Telegram Stars.":"Пополнение пока недоступно.";
       if(Number.isFinite(d.refs)&&Number.isFinite(d.ref_max)&&d.ref_max>0){
         pg.querySelector("#invite-progress-label").textContent=d.refs+" / "+d.ref_max;
         var bar=pg.querySelector("#invite-progress");bar.max=d.ref_max;bar.value=Math.min(d.refs,d.ref_max);

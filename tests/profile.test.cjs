@@ -66,3 +66,12 @@ test("owner entry is hidden for ordinary users and enabled by server-confirmed a
  await owner.flush();assert.equal(owner.get("#admin-entry").hidden,false);
  await owner.get("#wallet-refresh").onclick();assert.equal(owner.get("#admin-entry").hidden,true);
 });
+
+
+test("Only explicit server payment availability enables the profile topup outside Preview",async()=>{
+ for(const flag of [undefined,false,"true",1,true]) {
+   const f=fixture({signed:true,preview:false,responses:[{bal:10,free:1,payments_enabled:flag},{error:"auth"}]});
+   await f.flush();assert.equal(f.get("#buybtn").disabled,flag!==true);
+   await f.get("#wallet-refresh").onclick();assert.equal(f.get("#buybtn").disabled,true);
+ }
+});

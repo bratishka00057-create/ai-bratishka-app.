@@ -1,7 +1,7 @@
 (function () {
   var tg = window.Telegram && Telegram.WebApp;
   var $ = function (s) { return document.querySelector(s); };
-  var me = null, q = "1K";
+  var me = null, q = "1K", refreshSeq=0, loading=false;
 
   var st = document.createElement("style");
   st.textContent = ".balbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 16px 0;padding:12px 14px;border:1px solid rgba(240,189,74,.4);border-radius:18px;background:#0d0b08;font-size:14px}.balbar b{color:#f0bd4a}" +
@@ -14,10 +14,11 @@
   document.head.appendChild(st);
 
   function topup() {
-    if(window.__previewSafe)return;
+    if(!canTopup())return;
     var u = "https://t.me/AI_Bratishka_AI_bot?start=buy";
     if (tg && tg.openTelegramLink) tg.openTelegramLink(u); else window.open(u);
   }
+  function canTopup() { return !!(!loading&&!window.__previewSafe&&tg&&tg.initData&&me&&!me.admin&&typeof me.bal==="number"&&Number.isFinite(me.bal)&&me.bal>=0&&me.payments_enabled===true); }
   function pp() { return (me && me.prices && me.prices.photo) || { "1K": 30, "2K": 36, "4K": 45 }; }
   function vp() { return (me && me.prices && me.prices.video) || 170; }
   function isFree() { return !!(me && me.free > 0 && q === "1K"); }
@@ -41,10 +42,10 @@
     balSum.textContent=admin?"Безлимит":known?new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2}).format(me.bal)+" ₽":"— ₽";
     balFree.textContent="Бесплатные фото: "+(admin?"—":free);
     balFree.hidden=!!admin;
-    balNote.textContent=preview?"Оплата отключена в Preview":admin?"Режим администратора":!signed?"Открой через Telegram":!known?"Баланс недоступен":"";
+    balNote.textContent=preview?"Оплата отключена в Preview":admin?"Режим администратора":!signed?"Открой через Telegram":!known?"Баланс недоступен":!canTopup()?"Пополнение пока недоступно":"";
     balNote.hidden=!balNote.textContent;
     balTop.hidden=!!admin;
-    balTop.disabled=!(known&&!admin);
+    balTop.disabled=!canTopup();
   }
 
   /* выбор качества в студии */
@@ -73,7 +74,7 @@
       go.textContent = "✦ СОЗДАТЬ" + (adm ? "" : free ? " · бесплатно" : " · " + price + " ₽");
       var n = free || adm ? 0 : need(price);
       shortP.classList.toggle("on", n > 0);
-      shortP.innerHTML = n > 0 ? "<span>Не хватает " + n + ' ₽</span><button id="shtop">Пополнить</button>' : "";
+      shortP.innerHTML = n > 0 ? "<span>Не хватает " + n + " ₽</span>"+(canTopup()?'<button id="shtop">Пополнить</button>':"<span>Пополнение недоступно</span>") : "";
       var s = $("#shtop"); if (s) s.onclick = topup;
     }
     decorateVideo();
@@ -88,22 +89,24 @@
     var ex = $("#vshort");
     var n = adm || window.__previewSafe ? 0 : need(price);
     if (ex && n <= 0) ex.remove();
-    if (ex && n > 0) { var label=ex.querySelector("span"); var value="Не хватает "+n+" ₽"; if(label.textContent!==value) label.textContent=value; }
+    if (ex && n > 0) { var label=ex.querySelector("span"); var value="Не хватает "+n+" ₽"; if(label.textContent!==value) label.textContent=value; var existingTop=ex.querySelector("button"); if(existingTop)existingTop.disabled=!canTopup(); }
     if (n > 0 && !ex) {
       var d = document.createElement("div");
       d.id = "vshort"; d.className = "short on";
       d.innerHTML = "<span>Не хватает " + n + ' ₽</span><button id="vtop">Пополнить</button>';
       b.parentNode.insertBefore(d, b.nextSibling);
-      $("#vtop").onclick = topup;
+      $("#vtop").onclick = topup; $("#vtop").disabled=!canTopup();
     }
   }
 
   function refresh() {
-    if(window.__previewSafe||!(tg&&tg.initData)){me=null;draw();return;}
+    var seq=++refreshSeq;
+    if(window.__previewSafe||!(tg&&tg.initData)){loading=false;me=null;draw();return;}
+    loading=true;drawHomeBalance();
     fetch("/api/me", { headers: { "X-Telegram-Init-Data": tg.initData } })
       .then(function (r) { if(!r.ok)throw Error("balance unavailable");return r.json(); })
-      .then(function (d) { me=d&&!d.error?d:null;draw(); })
-      .catch(function () { me=null;draw(); });
+      .then(function (d) { if(seq!==refreshSeq)return;loading=false;me=d&&!d.error?d:null;draw(); })
+      .catch(function () { if(seq!==refreshSeq)return;loading=false;me=null;draw(); });
   }
 
   var studio = $("#studio"), pg = $(".pg");

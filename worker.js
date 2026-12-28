@@ -524,10 +524,10 @@ async function meApi(request, env) {
   const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
   if (!uid) return Response.json({ error: "auth" }, { status: 401 });
   const link = "https://t.me/" + BOT_USERNAME + "?start=ref_" + uid;
-    if (isAdmin(env, uid)) return Response.json({ admin: true, free: 0, bal: 0, refs: 0, link, prices: { photo: PHOTO_PRICES, video: PRICE_VIDEO } });
+    if (isAdmin(env, uid)) return Response.json({ admin: true, free: 0, bal: 0, refs: 0, link, payments_enabled: false, prices: { photo: PHOTO_PRICES, video: PRICE_VIDEO } });
   if (!env.LIMITS) return Response.json({ error: "config" }, { status: 503 });
   const { user,freeAttemptsToday,freeAttemptsLimit } = await getUser(env, uid);
-    return Response.json({ free: user.free, free_attempts_today:freeAttemptsToday, free_attempts_limit:freeAttemptsLimit, bal: user.bal, refs: user.refs || 0, pending_refs: user.pendingRefs || 0, ref_max: REF_MAX, link, price_photo: PRICE_PHOTO, price_video: PRICE_VIDEO, prices: { photo: PHOTO_PRICES, video: PRICE_VIDEO } });
+    return Response.json({ payments_enabled: starsPacks(env).length > 0, free: user.free, free_attempts_today:freeAttemptsToday, free_attempts_limit:freeAttemptsLimit, bal: user.bal, refs: user.refs || 0, pending_refs: user.pendingRefs || 0, ref_max: REF_MAX, link, price_photo: PRICE_PHOTO, price_video: PRICE_VIDEO, prices: { photo: PHOTO_PRICES, video: PRICE_VIDEO } });
 }
 
 async function consentApi(request, env) {

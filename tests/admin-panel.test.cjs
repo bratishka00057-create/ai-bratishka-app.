@@ -10,7 +10,7 @@ function fixture({preview=false,responses=[]}={}){
  const period=["daily","total"].map(adminPeriod=>({dataset:{adminPeriod},setAttribute(){}}));
  function get(sel){if(!nodes.has(sel))nodes.set(sel,{textContent:"—",disabled:false,isConnected:true,removeAttribute(k){delete this[k]}});return nodes.get(sel);}
  let calls=0,markup="";
- const ctx={window:{__previewSafe:preview},clearURLs(){},profile(){},H:{"X-Telegram-Init-Data":"synthetic"},filters(){return "";},Intl,Date,Number,
+ const ctx={window:{__previewSafe:preview},clearURLs(){},profile(){},adminPayments(){},H:{"X-Telegram-Init-Data":"synthetic"},filters(){return "";},Intl,Date,Number,
   show(title,html){assert.equal(title,"Управление");markup=html;},
   pg:{querySelector:get,querySelectorAll(sel){return sel==="[data-admin-period]"?period:stats;}},
   async fetch(url,opt){assert.equal(url,"/api/admin/status");assert.equal(opt.headers["X-Telegram-Init-Data"],"synthetic");calls++;const r=responses.shift();return {ok:r.ok,status:r.status,json:async()=>r.data};}};
@@ -38,3 +38,4 @@ test("admin dashboard uses actual aggregate data, period toggles, unavailable ex
  assert.equal(f.stats.find(x=>x.dataset.stat==="users").textContent,"—");
  assert.match(f.get("#admin-note").textContent,/владельцу/);
 });
+
