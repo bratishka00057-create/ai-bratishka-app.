@@ -69,6 +69,13 @@ export class GenerationLedger {
       return [...(await this.storage.list({ prefix: "hist:" + a.uid + ":", reverse: true, limit: 50 })).values()];
     }
     return this.storage.transaction(async tx => {
+      // Preview-only read-only connectivity probe: globally bounded even across POPs.
+      if(cmd==="routerapi:probe"){
+        if(this.env?.PREVIEW_MODE!=="1"||!this.env?.ROUTERAPI_API_KEY)return {ok:false};
+        const key="routerapi:probe:last:v1",last=await tx.get(key);
+        if(Number.isFinite(last)&&now-last<300000)return {ok:false};
+        await tx.put(key,now);return {ok:true};
+      }
       if(cmd.startsWith("chat:"))return chatCommand(tx,cmd,a,now,this.env);
       if(cmd==="api:limit")return rateCommand(tx,a,now);
       if(cmd.startsWith("support:"))return supportCommand(tx,cmd,a,now);
