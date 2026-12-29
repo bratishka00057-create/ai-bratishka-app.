@@ -42,7 +42,7 @@ test("read-only probe: no external call outside preview or on cooldown; only sta
     assert.equal((await worker.fetch(req(),{...env,PREVIEW_MODE:"0"},{})).status,404);
     assert.equal((await worker.fetch(req(),{...env,ROUTERAPI_API_KEY:""},{})).status,503);
     assert.equal(calls,0);
-    const ok=await worker.fetch(req(),env,{});assert.equal(ok.status,200);assert.deepEqual(await ok.json(),{preview:true,generationEnabled:false,version:"routerapi-preview-20261229.2",status:"connected",httpStatus:200,reason:"ok"});
+    const ok=await worker.fetch(req(),env,{});assert.equal(ok.status,200);const report=await ok.json();assert.equal(report.version,"routerapi-preview-20261230.3");assert.equal(report.status,"connected");assert.equal(report.httpStatus,200);assert.equal(report.reason,"ok");assert.equal(report.cached,false);assert(!JSON.stringify(report).includes("fake-key"));
     allowed=false;assert.equal((await worker.fetch(req(),env,{})).status,429);assert.equal(calls,1);
   }finally{globalThis.fetch=old;}
 });
@@ -50,9 +50,12 @@ test("global probe reservation allows only one read per five minutes",async()=>{
   const {GenerationLedger}=await import("../ledger.js");
   const map=new Map(),storage={get:async k=>map.get(k),put:async(k,v)=>map.set(k,v),transaction:async f=>f(storage)};
   const ledger=new GenerationLedger({storage},{PREVIEW_MODE:"1",ROUTERAPI_API_KEY:"fake-key"});
-  assert.deepEqual(await ledger.run("routerapi:probe",{now:1000}),{ok:true});
-  assert.deepEqual(await ledger.run("routerapi:probe",{now:2000}),{ok:false});
-  assert.deepEqual(await ledger.run("routerapi:probe",{now:301000}),{ok:true});
+  assert.deepEqual(await ledger.run("routerapi:probe",{now:1000}),{ok:true,attempt:1000});
+  assert.deepEqual(await ledger.run("routerapi:probe",{now:2000}),{ok:false,result:null,retryAfter:299});
+  assert.deepEqual(await ledger.run("routerapi:probe:finish",{now:2500,attempt:1000,result:{status:"provider_unavailable",reason:"payment_required",httpStatus:402,secret:"not retained"}}),{ok:true});
+  assert.deepEqual(await ledger.run("routerapi:probe",{now:3000}),{ok:false,result:{status:"provider_unavailable",reason:"payment_required",httpStatus:402,checkedAt:2500,attempt:1000},retryAfter:298});
+  assert.deepEqual(await ledger.run("routerapi:probe",{now:301000}),{ok:true,attempt:301000});
+  assert.equal((await ledger.run("routerapi:probe:finish",{now:301001,attempt:1000,result:{status:"connected",reason:"ok",httpStatus:200}})).ok,false);
 });
 test("probe reports HTTP/redirect/timeout without exposing response content or following redirects",async()=>{
   const {default:worker}=await import("../worker.js"),old=globalThis.fetch;
