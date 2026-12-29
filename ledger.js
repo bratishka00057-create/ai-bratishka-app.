@@ -70,11 +70,20 @@ export class GenerationLedger {
     }
     return this.storage.transaction(async tx => {
       // Preview-only read-only connectivity probe: globally bounded even across POPs.
-      if(cmd==="routerapi:probe"){
+      if(cmd==="routerapi:probe"||cmd==="routerapi:probe:finish"){
         if(this.env?.PREVIEW_MODE!=="1"||!this.env?.ROUTERAPI_API_KEY)return {ok:false};
-        const key="routerapi:probe:last:v1",last=await tx.get(key);
-        if(Number.isFinite(last)&&now-last<300000)return {ok:false};
-        await tx.put(key,now);return {ok:true};
+        const key="routerapi:probe:last:v1",resultKey="routerapi:probe:result:v1",last=await tx.get(key);
+        if(cmd==="routerapi:probe:finish"){
+          const r=a.result;
+          const reasons=["ok","redirect","rejected","payment_required","rate_limited","unexpected_response","upstream_http","timeout","fetch_failed"];
+          if(!Number.isFinite(last)||last!==a.attempt||!r||!reasons.includes(r.reason)||!["connected","provider_unavailable"].includes(r.status))return {ok:false};
+          const httpStatus=Number.isInteger(r.httpStatus)&&r.httpStatus>=100&&r.httpStatus<=599?r.httpStatus:null;
+          await tx.put(resultKey,{status:r.status,reason:r.reason,httpStatus,checkedAt:now,attempt:last});
+          return {ok:true};
+        }
+        const result=await tx.get(resultKey)||null;
+        if(Number.isFinite(last)&&now-last<300000)return {ok:false,result,retryAfter:Math.ceil((300000-(now-last))/1000)};
+        await tx.put(key,now);return {ok:true,attempt:now};
       }
       if(cmd.startsWith("chat:"))return chatCommand(tx,cmd,a,now,this.env);
       if(cmd==="api:limit")return rateCommand(tx,a,now);
