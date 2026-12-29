@@ -315,22 +315,31 @@ async function routerapiStatus(request,env){
   const reply=(body,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
   if(env.PREVIEW_MODE!=="1")return reply({error:"Not found"},404);
   if(request.method!=="GET")return reply({error:"Method not allowed"},405);
-  const base={preview:true,generationEnabled:false,version:"routerapi-preview-20261229.2"};
+  const base={preview:true,generationEnabled:false,version:"routerapi-preview-20261230.3"};
   if(!env.ROUTERAPI_API_KEY)return reply({...base,status:"key_missing"},503);
   if(!env.LEDGER)return reply({...base,status:"probe_unavailable"},503);
   const claim=await ledger(env,"routerapi:probe");
-  if(!claim?.ok)return reply({...base,status:"probe_cooldown"},429);
+  const display=(result,cached,retryAfter)=>reply({...base,status:result.status,reason:result.reason,httpStatus:result.httpStatus??null,checkedAt:result.checkedAt??null,cached,retryAfter},result.status==="connected"?200:503);
+  if(!claim?.ok){
+    if(claim?.result)return display(claim.result,true,claim.retryAfter);
+    return reply({...base,status:"probe_cooldown",retryAfter:claim?.retryAfter??300},429);
+  }
+  const finish=async result=>{
+    const checkedAt=Date.now();
+    const recorded=await ledger(env,"routerapi:probe:finish",{attempt:claim.attempt,result});
+    return display({...result,checkedAt},false,recorded?.ok?300:null);
+  };
   let r;
   try{
     r=await fetch("https://routerapi.ru/api/v1/key",{method:"GET",headers:{Authorization:"Bearer "+env.ROUTERAPI_API_KEY,Accept:"application/json"},redirect:"manual",signal:AbortSignal.timeout(8000)});
-  }catch(e){return reply({...base,status:"provider_unavailable",reason:e?.name==="TimeoutError"||e?.name==="AbortError"?"timeout":"fetch_failed"},503);}
+  }catch(e){return finish({status:"provider_unavailable",reason:e?.name==="TimeoutError"||e?.name==="AbortError"?"timeout":"fetch_failed",httpStatus:null});}
   // Never follow redirects, parse or forward the sensitive response.
   const httpStatus=r.status;
   const json=/(?:application\/json|\+json)(?:;|$)/i.test(r.headers.get("content-type")||"");
   if(r.body)try{await r.body.cancel();}catch{}
   const connected=r.ok&&json;
   const reason=connected?"ok":httpStatus>=300&&httpStatus<400?"redirect":httpStatus===401||httpStatus===403?"rejected":httpStatus===402?"payment_required":httpStatus===429?"rate_limited":r.ok?"unexpected_response":"upstream_http";
-  return reply({...base,status:connected?"connected":"provider_unavailable",httpStatus,reason},connected?200:503);
+  return finish({status:connected?"connected":"provider_unavailable",httpStatus,reason});
 }
 /* ---------- API для приложения ---------- */
 async function chatApi(request,env){
