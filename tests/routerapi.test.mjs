@@ -31,3 +31,26 @@ test("uncertain request, over-budget cost, and duplicate requests keep spending 
     assert.equal((await chatCommand(tx,"chat:reserve",{id:"b".repeat(32),uid},2,env)).ok,false);
   }
 });
+
+test("read-only probe: no external call outside preview or on cooldown; only status returned",async()=>{
+  const {default:worker}=await import("../worker.js");
+  const old=globalThis.fetch;let calls=0,allowed=true;
+  const env={PREVIEW_MODE:"1",ROUTERAPI_API_KEY:"fake-key",GENERATION_ENABLED:"0",LEDGER:{idFromName:()=>1,get:()=>({fetch:async()=>Response.json({ok:allowed})})}};
+  const req=()=>new Request("https://preview.invalid/api/routerapi-status");
+  globalThis.fetch=async(url,init)=>{calls++;assert.equal(url,"https://routerapi.ru/api/v1/key");assert.equal(init.method,"GET");assert.equal(init.redirect,"error");return Response.json({balance:999,key:"fake-key"});};
+  try{
+    assert.equal((await worker.fetch(req(),{...env,PREVIEW_MODE:"0"},{})).status,404);
+    assert.equal((await worker.fetch(req(),{...env,ROUTERAPI_API_KEY:""},{})).status,503);
+    assert.equal(calls,0);
+    const ok=await worker.fetch(req(),env,{});assert.equal(ok.status,200);assert.deepEqual(await ok.json(),{preview:true,generationEnabled:false,version:"routerapi-preview-20261229",status:"connected"});
+    allowed=false;assert.equal((await worker.fetch(req(),env,{})).status,429);assert.equal(calls,1);
+  }finally{globalThis.fetch=old;}
+});
+test("global probe reservation allows only one read per five minutes",async()=>{
+  const {GenerationLedger}=await import("../ledger.js");
+  const map=new Map(),storage={get:async k=>map.get(k),put:async(k,v)=>map.set(k,v),transaction:async f=>f(storage)};
+  const ledger=new GenerationLedger({storage},{PREVIEW_MODE:"1",ROUTERAPI_API_KEY:"fake-key"});
+  assert.deepEqual(await ledger.run("routerapi:probe",{now:1000}),{ok:true});
+  assert.deepEqual(await ledger.run("routerapi:probe",{now:2000}),{ok:false});
+  assert.deepEqual(await ledger.run("routerapi:probe",{now:301000}),{ok:true});
+});
