@@ -11,7 +11,9 @@ PROMO_ENABLED = "0"
 STARS_REFUNDS_ENABLED = "0"
 CHAT_OWNER_TRIAL_ENABLED = "0"
 ADMIN_USER_CONTROLS_ENABLED = "0"
-# Chat model, key, and budget intentionally unset.
+# RouterAPI trial only; requires CHAT_PROVIDER=routerapi, CHAT_MODEL, CHAT_PROVIDER_TAG,
+# ROUTERAPI_API_KEY secret and approved budget caps. All intentionally unset.
+# Media remains on the existing CyHub adapter; do not activate from this Preview.
 # STARS_PACKS_JSON intentionally unset until owner approves pricing.
 MEDIA_STORAGE_ENABLED = "0"
 BUDGET_GUARD_ENABLED = "1"
