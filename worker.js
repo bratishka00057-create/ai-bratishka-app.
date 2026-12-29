@@ -48,6 +48,7 @@ async function routeRequest(request, env, ctx) {
     if (request.method === "GET" && path === "/") {
       return env.ASSETS.fetch(new Request(new URL("/index.html", request.url), request));
     }
+    if(path==="/api/routerapi-status")return routerapiStatus(request,env);
     if (path === "/api/chat") return chatApi(request,env);
     if (request.method === "POST" && path === "/api/generate") return generateApi(request, env, ctx);
     if (path === "/api/media" || path === "/api/media/favorite") return mediaApi(request, env);
@@ -308,6 +309,24 @@ async function dispatchOne(env){
   }
 }
 
+/* Only Preview, only an authenticated read of provider key metadata.
+   No balance, key, API response body or account details are returned. */
+async function routerapiStatus(request,env){
+  const reply=(body,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
+  if(env.PREVIEW_MODE!=="1")return reply({error:"Not found"},404);
+  if(request.method!=="GET")return reply({error:"Method not allowed"},405);
+  const base={preview:true,generationEnabled:false,version:"routerapi-preview-20261229"};
+  if(!env.ROUTERAPI_API_KEY)return reply({...base,status:"key_missing"},503);
+  if(!env.LEDGER)return reply({...base,status:"probe_unavailable"},503);
+  const claim=await ledger(env,"routerapi:probe");
+  if(!claim?.ok)return reply({...base,status:"probe_cooldown"},429);
+  try{
+    const r=await fetch("https://routerapi.ru/api/v1/key",{method:"GET",headers:{Authorization:"Bearer "+env.ROUTERAPI_API_KEY,Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(8000)});
+    // Never parse or forward the sensitive response.
+    if(r.body)await r.body.cancel();
+    return reply({...base,status:r.ok?"connected":r.status===401||r.status===403?"auth_error":"provider_unavailable"},r.ok?200:503);
+  }catch{return reply({...base,status:"provider_unavailable"},503);}
+}
 /* ---------- API для приложения ---------- */
 async function chatApi(request,env){
   const cfg=chatConfig(env);
