@@ -37,12 +37,12 @@ test("read-only probe: no external call outside preview or on cooldown; only sta
   const old=globalThis.fetch;let calls=0,allowed=true;
   const env={PREVIEW_MODE:"1",ROUTERAPI_API_KEY:"fake-key",GENERATION_ENABLED:"0",LEDGER:{idFromName:()=>1,get:()=>({fetch:async()=>Response.json({ok:allowed})})}};
   const req=()=>new Request("https://preview.invalid/api/routerapi-status");
-  globalThis.fetch=async(url,init)=>{calls++;assert.equal(url,"https://routerapi.ru/api/v1/key");assert.equal(init.method,"GET");assert.equal(init.redirect,"error");return Response.json({balance:999,key:"fake-key"});};
+  globalThis.fetch=async(url,init)=>{calls++;assert.equal(url,"https://routerapi.ru/api/v1/key");assert.equal(init.method,"GET");assert.equal(init.redirect,"manual");return Response.json({balance:999,key:"fake-key"});};
   try{
     assert.equal((await worker.fetch(req(),{...env,PREVIEW_MODE:"0"},{})).status,404);
     assert.equal((await worker.fetch(req(),{...env,ROUTERAPI_API_KEY:""},{})).status,503);
     assert.equal(calls,0);
-    const ok=await worker.fetch(req(),env,{});assert.equal(ok.status,200);assert.deepEqual(await ok.json(),{preview:true,generationEnabled:false,version:"routerapi-preview-20261229",status:"connected"});
+    const ok=await worker.fetch(req(),env,{});assert.equal(ok.status,200);assert.deepEqual(await ok.json(),{preview:true,generationEnabled:false,version:"routerapi-preview-20261229.2",status:"connected",httpStatus:200,reason:"ok"});
     allowed=false;assert.equal((await worker.fetch(req(),env,{})).status,429);assert.equal(calls,1);
   }finally{globalThis.fetch=old;}
 });
@@ -53,4 +53,17 @@ test("global probe reservation allows only one read per five minutes",async()=>{
   assert.deepEqual(await ledger.run("routerapi:probe",{now:1000}),{ok:true});
   assert.deepEqual(await ledger.run("routerapi:probe",{now:2000}),{ok:false});
   assert.deepEqual(await ledger.run("routerapi:probe",{now:301000}),{ok:true});
+});
+test("probe reports HTTP/redirect/timeout without exposing response content or following redirects",async()=>{
+  const {default:worker}=await import("../worker.js"),old=globalThis.fetch;
+  const env={PREVIEW_MODE:"1",ROUTERAPI_API_KEY:"fake-key",LEDGER:{idFromName:()=>1,get:()=>({fetch:async()=>Response.json({ok:true})})}};
+  const req=()=>new Request("https://preview.invalid/api/routerapi-status");
+  try{
+    for(const [code,reason] of [[302,"redirect"],[401,"rejected"],[402,"payment_required"],[429,"rate_limited"],[503,"upstream_http"],[200,"unexpected_response"]]){
+      globalThis.fetch=async()=>new Response("secret",{status:code,headers:{Location:"https://other.invalid/private"}});
+      const r=await worker.fetch(req(),env,{});assert.equal(r.status,503);const d=await r.json();assert.equal(d.httpStatus,code);assert.equal(d.reason,reason);assert(!JSON.stringify(d).includes("secret"));assert(!JSON.stringify(d).includes("other.invalid"));
+    }
+    globalThis.fetch=async()=>{throw new DOMException("private detail","TimeoutError");};
+    const d=await (await worker.fetch(req(),env,{})).json();assert.equal(d.reason,"timeout");assert(!JSON.stringify(d).includes("private detail"));
+  }finally{globalThis.fetch=old;}
 });
