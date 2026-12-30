@@ -15,10 +15,10 @@
 
   function topup() {
     if(!canTopup())return;
-    var u = "https://t.me/AI_Bratishka_AI_bot?start=buy";
+    var u = me.topup_link;
     if (tg && tg.openTelegramLink) tg.openTelegramLink(u); else window.open(u);
   }
-  function canTopup() { return !!(!loading&&!window.__previewSafe&&tg&&tg.initData&&me&&!me.admin&&typeof me.bal==="number"&&Number.isFinite(me.bal)&&me.bal>=0&&me.payments_enabled===true); }
+  function canTopup() { return !!(!loading&&!window.__previewSafe&&tg&&tg.initData&&me&&!me.admin&&typeof me.bal==="number"&&Number.isFinite(me.bal)&&me.bal>=0&&me.payments_enabled===true&&typeof me.topup_link==="string"&&/^https:\/\/t\.me\/[A-Za-z][A-Za-z0-9_]{4,31}\?start=buy$/.test(me.topup_link)); }
   function pp() { return (me && me.prices && me.prices.photo) || { "1K": 30, "2K": 36, "4K": 45 }; }
   function vp() { return (me && me.prices && me.prices.video) || 170; }
   function isFree() { return !!(me && me.free > 0 && q === "1K"); }

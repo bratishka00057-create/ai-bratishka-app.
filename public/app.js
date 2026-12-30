@@ -441,6 +441,7 @@
       pg.querySelector("#admin-entry").hidden=!preview;
       pg.querySelector("#promo-entry").hidden=!preview;
       pg.querySelector("#buybtn").disabled=true;
+      pg.querySelector("#buybtn").onclick=null;
       pg.querySelector("#wallet-caption").textContent=preview?"Оплата отключена в Preview.":"Проверяем доступность пополнения…";
       pg.querySelector("#ref-copy").disabled=true;
       pg.querySelector("#ref-share").disabled=true;
@@ -467,8 +468,10 @@
       pg.querySelector("#balance-note").textContent=d.admin?"Режим администратора":"Доступно для генераций";
       if(Number.isFinite(d.free))pg.querySelector("#free-count").textContent=d.free;
       if(Number.isFinite(d.refs))pg.querySelector("#ref-count").textContent=d.refs;
-      var canPay=!preview&&d.admin!==true&&d.payments_enabled===true;
-      pg.querySelector("#buybtn").disabled=!canPay;
+      var canPay=!preview&&d.admin!==true&&d.payments_enabled===true&&typeof d.topup_link==="string"&&/^https:\/\/t\.me\/[A-Za-z][A-Za-z0-9_]{4,31}\?start=buy$/.test(d.topup_link);
+      var buy=pg.querySelector("#buybtn");
+      buy.disabled=!canPay;
+      if(canPay)buy.onclick=function(){if(buy.disabled||window.__previewSafe)return;if(tg&&tg.openTelegramLink)tg.openTelegramLink(d.topup_link);else window.open(d.topup_link,"_blank","noopener");};
       pg.querySelector("#wallet-caption").textContent=preview?"Оплата отключена в Preview.":d.admin?"Пополнение владельцу не требуется.":canPay?"Оплата через Telegram Stars.":"Пополнение пока недоступно.";
       if(Number.isFinite(d.refs)&&Number.isFinite(d.ref_max)&&d.ref_max>0){
         pg.querySelector("#invite-progress-label").textContent=d.refs+" / "+d.ref_max;

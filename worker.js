@@ -9,7 +9,21 @@ import {secureResponse,SecurityError,boundedJson,boundedForm,checkedImage,validC
 import {archiveEnabled,archiveResult,deleteArchived,objectKey,mediaType,boundedBody} from "./media.js";
 import { GenerationLedger, BONUS_RULES, QUEUE_RULES } from "./ledger.js";
 export { GenerationLedger };
-const BOT_USERNAME = "AI_Bratishka_AI_bot";
+const DEFAULT_BOT_USERNAME = "AI_Bratishka_AI_bot";
+// Isolated test deployments must set their own username; never link users to the live bot.
+function botUsername(env) {
+  const name=env.BOT_USERNAME===undefined?DEFAULT_BOT_USERNAME:env.BOT_USERNAME;
+  return typeof name==="string"&&/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(name)&&/bot$/i.test(name)?name:null;
+}
+function botLink(env,start) {
+  const name=botUsername(env);
+  return name?"https://t.me/"+name+"?start="+start:null;
+}
+function botCommand(env,text,command,tail="") {
+  const name=botUsername(env);
+  if(!name)return null;
+  return text.match(new RegExp("^/"+command+"(?:@"+name+")?"+tail+"$","i"));
+}
 const CYHUB = "https://api.cyhub.ai/v1";
 const MAX_IMAGE = 5 * 1024 * 1024;
 const TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -48,7 +62,7 @@ async function routeRequest(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
 
-    if (request.method === "GET" && path === "/") {
+    if (request.method === "GET" && (path === "/" || path === "/app" || path === "/app/")) {
       return env.ASSETS.fetch(new Request(new URL("/index.html", request.url), request));
     }
     if(path==="/api/glasna-trial")return glasnaTrial(request,env,ledger);
@@ -146,7 +160,7 @@ function slotMessage(slot) {
 
 async function applyReferral(env, uid, text) {
   if (!env.LEDGER) return;
-  const m=text.match(/^\/start(?:@AI_Bratishka_AI_bot)?\s+ref_(\d{1,20})$/i);
+  const m=botCommand(env,text,"start","\\s+ref_(\\d{1,20})");
   if (!m) { await getUser(env,uid); return; }
   await ledger(env,"referral",{uid:String(uid),inviter:m[1],seed:await seed(env,uid),inviterSeed:await seed(env,m[1])});
 }
@@ -189,7 +203,7 @@ async function handleUpdate(update, env, origin) {
     }
   }
 
-  if (isAdmin(env,uid) && m.chat.type==="private" && m.from && /^\/queue(?:@AI_Bratishka_AI_bot)?$/i.test(text)) {
+  if (isAdmin(env,uid) && m.chat.type==="private" && m.from && botCommand(env,text,"queue")) {
     const jobs=await ledger(env,"pending");
     const counts={preparing:0,queued:0,starting:0,running:0,uncertain:0};
     for(const j of jobs)if(Object.hasOwn(counts,j.status))counts[j.status]++;
@@ -206,7 +220,7 @@ async function handleUpdate(update, env, origin) {
     return say(env, chatId, "Начислено " + gm[2] + " ₽ пользователю " + gm[1], origin);
   }
 
-  if (/^\/paysupport(?:@AI_Bratishka_AI_bot)?$/.test(text)) return say(env,chatId,"По вопросам оплаты открой Профиль → Поддержка. Сохрани чек Telegram и номер операции.",origin);
+  if (botCommand(env,text,"paysupport")) return say(env,chatId,"По вопросам оплаты открой Профиль → Поддержка. Сохрани чек Telegram и номер операции.",origin);
   if (text.startsWith("/pay") || /^\/start\s+buy/.test(text) || text.startsWith("/buy")) {
     if(m.chat.type!=="private"||!m.from||m.from.is_bot||m.chat.id!==m.from.id)return;
     const pm=text.match(/^\/pay\s+(\d+)$/);
@@ -224,13 +238,16 @@ async function handleUpdate(update, env, origin) {
 
   if (text.startsWith("/invite")) {
     if (m.chat.type !== "private" || !m.from || m.from.is_bot || !Number.isSafeInteger(m.from.id) || m.from.id<=0 || m.chat.id!==m.from.id) return;
+    const link=botLink(env,"ref_"+uid);
+    if(!link)return say(env,chatId,"Приглашения пока недоступны.",origin);
     await getUser(env,uid);
     return say(env, chatId,
-      "Твоя ссылка для друзей:\nhttps://t.me/" + BOT_USERNAME + "?start=ref_" + uid + "\n\n" +
+      "Твоя ссылка для друзей:\n" + link + "\n\n" +
       "За каждого нового друга, который впервые запустит бота по твоей ссылке и успешно создаст первую работу, ты получишь +" + FREE_PER_FRIEND + " бесплатную генерацию (до " + REF_MAX + " друзей).", origin);
   }
 
   if (text.startsWith("/balance")) {
+    if(m.chat.type!=="private"||!m.from||m.from.is_bot||m.chat.id!==m.from.id)return;
     if (!env.LIMITS) return say(env, chatId, "Лимиты ещё не настроены.", origin);
     const { user } = await getUser(env, uid);
     return say(env, chatId, "Баланс: " + user.bal + " ₽\nБесплатных фото: " + user.free + "\nДрузей с начисленным бонусом: " + (user.refs || 0) + "\nОжидают первой работы: " + (user.pendingRefs || 0) + "\n\nФото " + PRICE_PHOTO + " ₽, видео " + PRICE_VIDEO + " ₽. Пополнить: /buy", origin);
@@ -587,11 +604,12 @@ async function meApi(request, env) {
   if(env.PREVIEW_MODE==="1")return Response.json({error:"Preview disabled"},{status:503});
   const uid = await verifyTelegram(request.headers.get("X-Telegram-Init-Data"), env.BOT_TOKEN);
   if (!uid) return Response.json({ error: "auth" }, { status: 401 });
-  const link = "https://t.me/" + BOT_USERNAME + "?start=ref_" + uid;
+  const link = botLink(env,"ref_"+uid);
+  const topupLink=botLink(env,"buy");
     if (isAdmin(env, uid)) return Response.json({ admin: true, free: 0, bal: 0, refs: 0, link, payments_enabled: false, prices: { photo: PHOTO_PRICES, video: PRICE_VIDEO } });
   if (!env.LIMITS) return Response.json({ error: "config" }, { status: 503 });
   const { user,freeAttemptsToday,freeAttemptsLimit } = await getUser(env, uid);
-    return Response.json({ payments_enabled: starsPacks(env).length > 0, promo_enabled: !!promoConfig(env), free: user.free, free_attempts_today:freeAttemptsToday, free_attempts_limit:freeAttemptsLimit, bal: user.bal, refs: user.refs || 0, pending_refs: user.pendingRefs || 0, ref_max: REF_MAX, link, price_photo: PRICE_PHOTO, price_video: PRICE_VIDEO, prices: { photo: PHOTO_PRICES, video: PRICE_VIDEO } });
+    return Response.json({ payments_enabled: !!topupLink&&starsPacks(env).length > 0, topup_link: topupLink, promo_enabled: !!promoConfig(env), free: user.free, free_attempts_today:freeAttemptsToday, free_attempts_limit:freeAttemptsLimit, bal: user.bal, refs: user.refs || 0, pending_refs: user.pendingRefs || 0, ref_max: REF_MAX, link, price_photo: PRICE_PHOTO, price_video: PRICE_VIDEO, prices: { photo: PHOTO_PRICES, video: PRICE_VIDEO } });
 }
 
 async function consentApi(request, env) {

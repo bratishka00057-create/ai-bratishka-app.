@@ -8,14 +8,14 @@ const profile=source.slice(source.indexOf("  function profile()"),source.indexOf
 function fixture({signed=false,preview=true,responses=[]}={}){
   const nodes=new Map();
   const navClicks=[];
-  let markup="",calls=0;
+  let markup="",calls=0,opened=null;
   function get(sel){
     if(!nodes.has(sel))nodes.set(sel,{textContent:"",disabled:false,hidden:false,isConnected:true,removeAttribute(k){delete this[k]}});
     return nodes.get(sel);
   }
   const shortcuts=[{dataset:{profileNav:"1"}},{dataset:{profileNav:"2"}}];
   const ctx={
-    tg:signed?{initData:"signed-test",initDataUnsafe:{user:{first_name:"<User>",last_name:"Test",username:"test"}}}:null,
+    tg:signed?{initData:"signed-test",openTelegramLink(url){opened=url},initDataUnsafe:{user:{first_name:"<User>",last_name:"Test",username:"test"}}}:null,
     window:{__previewSafe:preview},
     navigator:{},Intl,
     esc:x=>String(x).replace(/</g,"&lt;").replace(/>/g,"&gt;"),
@@ -25,7 +25,7 @@ function fixture({signed=false,preview=true,responses=[]}={}){
     me:async()=>{calls++;return responses.shift()||{}}
   };
   vm.runInNewContext(profile+"\nprofile();",ctx);
-  return {get,shortcuts,navClicks,markup:()=>markup,calls:()=>calls,flush:()=>new Promise(r=>setImmediate(r))};
+  return {get,shortcuts,navClicks,markup:()=>markup,calls:()=>calls,opened:()=>opened,flush:()=>new Promise(r=>setImmediate(r))};
 }
 test("guest does not request balance, fabricate credits, or enable payment or referral",()=>{
   const f=fixture();
@@ -70,8 +70,10 @@ test("owner entry is hidden for ordinary users and enabled by server-confirmed a
 
 test("Only explicit server payment availability enables the profile topup outside Preview",async()=>{
  for(const flag of [undefined,false,"true",1,true]) {
-   const f=fixture({signed:true,preview:false,responses:[{bal:10,free:1,payments_enabled:flag},{error:"auth"}]});
+   const f=fixture({signed:true,preview:false,responses:[{bal:10,free:1,payments_enabled:flag,topup_link:"https://t.me/IsolatedTest_bot?start=buy"},{error:"auth"}]});
    await f.flush();assert.equal(f.get("#buybtn").disabled,flag!==true);
    await f.get("#wallet-refresh").onclick();assert.equal(f.get("#buybtn").disabled,true);
  }
 });
+
+test("profile opens only the server-configured bot and clears stale handlers",async()=>{const f=fixture({signed:true,preview:false,responses:[{bal:10,free:1,payments_enabled:true,topup_link:"https://t.me/IsolatedTest_bot?start=buy"},{error:"auth"}]});await f.flush();f.get("#buybtn").onclick();assert.equal(f.opened(),"https://t.me/IsolatedTest_bot?start=buy");await f.get("#wallet-refresh").onclick();assert.equal(f.get("#buybtn").onclick,null);for(const topup_link of [null,"https://bad.invalid/buy"]){const x=fixture({signed:true,preview:false,responses:[{bal:1,free:0,payments_enabled:true,topup_link}]});await x.flush();assert.equal(x.get("#buybtn").disabled,true);}});
