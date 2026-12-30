@@ -1,13 +1,13 @@
 import {boundedForm,boundedJson,secretMatches} from "./security.js";
-const ROOT="https://business.glasna.ru/v1", KEY="glasna:trial:camry:v1";
-const CAP=200, ID="ai-bratishka-camry-20261230-v1";
+const ROOT="https://business.glasna.ru/v1", KEY="glasna:trial:camry:edit:v2";
+const CAP=32, ID="ai-bratishka-camry-edit-20261230-v2";
 const FILES=Object.freeze({
  "IMG_4871.jpeg":"75b6956770f017f676f1e90fd7976cf7b49d7d232eab5a85ba446deaec72d9be",
  "IMG_4873.jpeg":"d60b7db8b7aed68c8e1533f4b10fde301f6ecbb55bff5c7247cb0beaeb5d8f81",
  "IMG_4880.jpeg":"8f26259936a046bf881d8be8df9ef76ae482e39ab8ba7890ce44f5cc46cc5b49",
- "reference.mp4":"4d7a3aa86a8bac42a914b8b683c60cbd59b960b909cc813c8195d3b2be006646"
+ "reference-edit.mp4":"7b5063cd474f0b553501594f571b5f2bf65ceb59892be3d9bec2204b377eb84d"
 });
-const INPUT={model:"wan-3.0",video_mode:"reference",reference_mode:true,duration:5,aspect_ratio:"9:16",resolution:"720p",prompt:"Create an original photorealistic cinematic automotive shot. The exact black Toyota Camry in image references 1–3 emerges from thick rolling white smoke, revealing its grille, headlights and glossy black paint. Use video reference only as inspiration for the camera movement and smoke motion; do not copy any graphics, text, music or other cars. Smooth low camera dolly with realistic lighting and natural smoke physics. Preserve the car's body, rims, proportions and license plate appearance; no morphing. No music, no voice, ambient engine and wind only."};
+const INPUT={model:"gemini-omni-1.2",video_mode:"edit",resolution:"720p",prompt:"Edit @video_1, not a new video. Replace ONLY the old white UAZ ambulance appearing in the smoke with the exact black Toyota Camry shown in @image_1, @image_2, @image_3. Maintain the same original timing, smoke density and occlusion, sparks, nighttime parking lot, tire marks, streetlights, camera motion, frontal orientation, scale and position. At the start the dense smoke completely obscures the car, then its front headlights become visible, and the Camry is revealed front-on in the same position as the original vehicle. Keep everything else unchanged; no sunset, no side-angle reveal, no additional motion, no scene cuts, no new text, no music or speech. Preserve the Camry's black body, recognizable grille, headlight shape, proportions and wheels. Output the same six-second duration as the input."};
 const ready=e=>e?.PREVIEW_MODE==="1"&&e?.GENERATION_ENABLED==="0"&&Boolean(e?.GLASNA_API_KEY)&&typeof e?.GLASNA_TEST_TOKEN==="string"&&/^[a-f0-9]{48}$/.test(e.GLASNA_TEST_TOKEN);
 const statusId=s=>typeof s==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(s)?s:null;
 const amount=n=>typeof n==="number"&&Number.isFinite(n)&&n>=0&&n<=100000?Math.round(n*100)/100:null;
@@ -53,7 +53,7 @@ async function provider(path,env,init={},timeout=180000){
   return boundedJson(r,65536);
 }
 async function quote(){
-  const r=await fetch(ROOT+"/estimate",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({model:INPUT.model,kind:"video",duration:5,input_seconds:12,aspect_ratio:"9:16",resolution:"720p"}),redirect:"manual",signal:AbortSignal.timeout(8000)});
+  const r=await fetch(ROOT+"/estimate",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({model:INPUT.model,kind:"video",duration:6,input_seconds:6,resolution:"720p",video_mode:"edit"}),redirect:"manual",signal:AbortSignal.timeout(8000)});
   if(!r.ok)throw Error("quote");
   return amount((await boundedJson(r,32768)).estimated_cost_rub);
 }
@@ -78,7 +78,7 @@ export async function glasnaTrial(request,env,ledger){
   if(request.method==="GET"){
     const state=await ledger(env,"glasna:trial:read");
     if(!state.ok)return reply({status:"unavailable"},503);
-    if(!state.job)return reply({status:"ready",capRub:CAP});
+    if(!state.job)return reply({status:"ready",capRub:CAP,trial:"camry-edit-v2"});
     if(!state.poll)return reply(state.job);
     try{
       const data=await provider("/videos/generations/"+state.job.id,env,{},12000);

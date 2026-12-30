@@ -3,6 +3,13 @@ const token=el("token"),files=el("files"),consent=el("consent"),start=el("start"
 let busy=false,used=false;
 function refresh(){start.disabled=busy||used||!consent.checked||files.files.length!==4||!token.value;}
 for(const x of [token,files,consent])x.addEventListener("input",refresh);
+el("token-file").addEventListener("change",async()=>{
+  const f=el("token-file").files[0];
+  if(!f||f.size>128)return;
+  const value=(await f.text()).trim();
+  if(!/^[a-f0-9]{48}$/.test(value)){out.textContent="Неверный формат кода.";return;}
+  token.value=value;refresh();
+});
 async function run(method){
   if(busy)return;
   busy=true;refresh();out.textContent="Запрос выполняется…";link.hidden=true;
