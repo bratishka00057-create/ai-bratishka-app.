@@ -1,3 +1,4 @@
+import {glasnaTrial} from "./glasna-trial.js";
 import {glasnaStatus} from "./glasna-check.js";
 import {videoCatalogStatus} from "./routerapi-video-check.js";
 import {promoConfig} from "./promo.js";
@@ -50,6 +51,7 @@ async function routeRequest(request, env, ctx) {
     if (request.method === "GET" && path === "/") {
       return env.ASSETS.fetch(new Request(new URL("/index.html", request.url), request));
     }
+    if(path==="/api/glasna-trial")return glasnaTrial(request,env,ledger);
     if(path==="/api/glasna-status")return glasnaStatus(request,env,ledger);
     if(path==="/api/routerapi-status")return routerapiStatus(request,env);
     if(path==="/api/routerapi-video-status")return videoCatalogStatus(request,env,ledger);

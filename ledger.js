@@ -1,3 +1,4 @@
+import {glasnaTrialCommand} from "./glasna-trial.js";
 import {glasnaCommand} from "./glasna-check.js";
 import {videoCheckCommand} from "./routerapi-video-check.js";
 import {promoCommand} from "./promo.js";
@@ -87,6 +88,7 @@ export class GenerationLedger {
         if(Number.isFinite(last)&&now-last<300000)return {ok:false,result,retryAfter:Math.ceil((300000-(now-last))/1000)};
         await tx.put(key,now);return {ok:true,attempt:now};
       }
+      if(cmd.startsWith("glasna:trial:"))return glasnaTrialCommand(tx,cmd,a,now,this.env);
       if(cmd==="glasna:check"||cmd==="glasna:check:finish")return glasnaCommand(tx,cmd,a,now,this.env);
       if(cmd==="routerapi:video-check"||cmd==="routerapi:video-check:finish")return videoCheckCommand(tx,cmd,a,now,this.env);
       if(cmd.startsWith("chat:"))return chatCommand(tx,cmd,a,now,this.env);
